@@ -47,7 +47,14 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
     private var originSearchJob: Job? = null
     private var destinationSearchJob: Job? = null
+    private var planJob: Job? = null
+    private var planGeneration: Long = 0L
 
+    private fun cancelActivePlan() {
+        planGeneration++
+        planJob?.cancel()
+        planJob = null
+    }
     init {
         loadRecents()
         viewModelScope.launch {
@@ -75,11 +82,13 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
     }
 
     fun updateOriginQuery(query: String) {
+        cancelActivePlan()
         _uiState.update {
             it.copy(
                 originQuery = query,
                 selectedOrigin = null,
                 routes = emptyList(),
+                isPlanning = false,
                 errorMessage = null
             )
         }
@@ -103,11 +112,13 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
     }
 
     fun updateDestinationQuery(query: String) {
+        cancelActivePlan()
         _uiState.update {
             it.copy(
                 destinationQuery = query,
                 selectedDestination = null,
                 routes = emptyList(),
+                isPlanning = false,
                 errorMessage = null
             )
         }
@@ -132,12 +143,14 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
     fun selectOrigin(stop: StopSearchItem) {
         originSearchJob?.cancel()
+        cancelActivePlan()
         _uiState.update {
             it.copy(
                 selectedOrigin = stop,
                 originQuery = stop.routeName.orEmpty(),
                 originSuggestions = emptyList(),
                 isSearchingOrigin = false,
+                isPlanning = false,
                 errorMessage = null
             )
         }
@@ -145,40 +158,65 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
     fun selectDestination(stop: StopSearchItem) {
         destinationSearchJob?.cancel()
+        cancelActivePlan()
         _uiState.update {
             it.copy(
                 selectedDestination = stop,
                 destinationQuery = stop.routeName.orEmpty(),
                 destinationSuggestions = emptyList(),
                 isSearchingDestination = false,
+                isPlanning = false,
                 errorMessage = null
             )
         }
     }
 
     fun selectRecentJourney(pair: Pair<String, String>) {
-        updateOriginQuery(pair.first)
-        updateDestinationQuery(pair.second)
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        cancelActivePlan()
+        _uiState.update {
+            it.copy(
+                originQuery = pair.first,
+                destinationQuery = pair.second,
+                selectedOrigin = null,
+                selectedDestination = null,
+                originSuggestions = emptyList(),
+                destinationSuggestions = emptyList(),
+                isSearchingOrigin = false,
+                isSearchingDestination = false,
+                routes = emptyList(),
+                errorMessage = null
+            )
+        }
         planTrip()
     }
 
     fun swapStops() {
-        val currentOrigin = _uiState.value.selectedOrigin
-        val currentDest = _uiState.value.selectedDestination
-        val currentOriginQ = _uiState.value.originQuery
-        val currentDestQ = _uiState.value.destinationQuery
+        val current = _uiState.value
+        val wasPlanning = current.isPlanning
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        cancelActivePlan()
 
         _uiState.update {
             it.copy(
-                selectedOrigin = currentDest,
-                selectedDestination = currentOrigin,
-                originQuery = currentDestQ,
-                destinationQuery = currentOriginQ,
+                selectedOrigin = current.selectedDestination,
+                selectedDestination = current.selectedOrigin,
+                originQuery = current.destinationQuery,
+                destinationQuery = current.originQuery,
                 originSuggestions = emptyList(),
                 destinationSuggestions = emptyList(),
+                isSearchingOrigin = false,
+                isSearchingDestination = false,
                 routes = emptyList(),
+                isPlanning = false,
                 errorMessage = null
             )
+        }
+
+        if (wasPlanning && current.originQuery.isNotBlank() && current.destinationQuery.isNotBlank()) {
+            planTrip()
         }
     }
 
@@ -194,23 +232,27 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
         originSearchJob?.cancel()
         destinationSearchJob?.cancel()
+        cancelActivePlan()
+        val generation = planGeneration
 
         _uiState.update {
             it.copy(
                 isPlanning = true,
                 errorMessage = null,
+                routes = emptyList(),
                 originSuggestions = emptyList(),
                 destinationSuggestions = emptyList()
             )
         }
 
-        viewModelScope.launch {
+        planJob = viewModelScope.launch {
             val (originResult, destinationResult) = coroutineScope {
                 val originDeferred = async { resolveStop(state.selectedOrigin, originQ) }
                 val destinationDeferred = async { resolveStop(state.selectedDestination, destQ) }
                 originDeferred.await() to destinationDeferred.await()
             }
 
+            if (generation != planGeneration) return@launch
             val originError = originResult.exceptionOrNull()
             if (originError != null) {
                 _uiState.update {
@@ -255,6 +297,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 return@launch
             }
 
+            if (generation != planGeneration) return@launch
             _uiState.update {
                 it.copy(
                     selectedOrigin = origin,
@@ -269,6 +312,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
             repository.planTrip(origin, destination)
                 .onSuccess { groupedRoutes ->
+                    if (generation != planGeneration) return@onSuccess
                     if (groupedRoutes.isEmpty()) {
                         _uiState.update {
                             it.copy(
@@ -293,6 +337,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                     }
                 }
                 .onFailure { error ->
+                    if (generation != planGeneration) return@onFailure
                     _uiState.update {
                         it.copy(
                             isPlanning = false,
@@ -350,6 +395,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
     }
 
     fun resetResults() {
+        cancelActivePlan()
         _uiState.update {
             it.copy(
                 routes = emptyList(),

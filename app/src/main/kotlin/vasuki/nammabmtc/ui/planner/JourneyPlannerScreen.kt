@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,7 +66,13 @@ fun JourneyPlannerScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
-    BackHandler(enabled = state.routes.isNotEmpty() || state.errorMessage != null || state.originSuggestions.isNotEmpty() || state.destinationSuggestions.isNotEmpty()) {
+    BackHandler(
+        enabled = state.isPlanning ||
+            state.routes.isNotEmpty() ||
+            state.errorMessage != null ||
+            state.originSuggestions.isNotEmpty() ||
+            state.destinationSuggestions.isNotEmpty()
+    ) {
         viewModel.resetResults()
     }
 
@@ -165,17 +172,23 @@ fun JourneyPlannerScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         IconButton(
                             onClick = { viewModel.swapStops() },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = "Swap stops",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapVert,
+                                    contentDescription = "Swap origin and destination stops",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
@@ -229,7 +242,21 @@ fun JourneyPlannerScreen(
         }
 
         if (state.isPlanning) {
-            ShadcnLoading(text = "Planning your journey...")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ShadcnLoading(text = "Planning your journey...")
+                Text(
+                    text = "${state.originQuery.trim()} → ${state.destinationQuery.trim()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+            }
         } else if (state.errorMessage != null && state.routes.isEmpty()) {
             ShadcnEmptyState(
                 icon = Icons.Default.DirectionsBus,
