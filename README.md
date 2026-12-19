@@ -16,41 +16,41 @@ NammaBMTC is a lightweight, reverse-engineered, open-source client based on the 
 
 ## Features
 
-- **Track Bus** - View real-time vehicle positions, speed, delay status, and live route progression on an interactive map.
-- **Routes** - Browse complete stop sequences, timetables, and running fleets for Ordinary, Vajra, and Vayu Vajra services.
-- **Journey Planner** - Search point-to-point transit directions between any two stops with direct route and transfer suggestions.
-- **Presets** - Pin your frequent commutes, routes, and vehicle numbers for quick one-tap tracking.
-- **Offline Snapshots** - Cache pinned routes locally to simulate stop-to-stop ETA progression when official BMTC servers hang.
+- **Live** - Map-first tracking with dark desaturated OSM tiles, real-time bus positions, ETA cards, stop timeline sheet, and route map/list views.
+- **Unified Search** - Search buses, routes, and stops from one bar with category filters and recent history.
+- **Plan** - Point-to-point journey planner between any two stops with direct and multi-leg transfer options.
+- **Saved** - Pin frequent commutes, routes, and buses for one-tap tracking and scheduled daily offline snapshots.
+- **Settings** - Monochrome UI with single blue accent, Figtree typography, System/Light/Dark themes, and update alerts.
 
 ## Interface
 
 <details>
 <summary><b>View Screenshots</b></summary>
 
-### Light Theme
+### Dark Theme (Default)
 <table>
   <tr>
-    <td width="33.3%"><img src="assets/1.track_bus-light.png" alt="Track Bus Light" /></td>
-    <td width="33.3%"><img src="assets/2.routes-light.png" alt="Routes Light" /></td>
-    <td width="33.3%"><img src="assets/3.planner-light.png" alt="Planner Light" /></td>
+    <td width="33.3%"><img src="assets/1.live-dark.png" alt="Live Dark" /></td>
+    <td width="33.3%"><img src="assets/2.search-dark.png" alt="Search Dark" /></td>
+    <td width="33.3%"><img src="assets/3.plan-dark.png" alt="Plan Dark" /></td>
   </tr>
   <tr>
-    <td width="33.3%"><img src="assets/4.presets-light.png" alt="Presets Light" /></td>
-    <td width="33.3%"><img src="assets/5.menu-light.png" alt="Menu Light" /></td>
+    <td width="33.3%"><img src="assets/4.saved-dark.png" alt="Saved Dark" /></td>
+    <td width="33.3%"><img src="assets/5.settings-dark.png" alt="Settings Dark" /></td>
     <td width="33.3%"></td>
   </tr>
 </table>
 
-### Dark Theme
+### Light Theme
 <table>
   <tr>
-    <td width="33.3%"><img src="assets/1.track_bus-dark.png" alt="Track Bus Dark" /></td>
-    <td width="33.3%"><img src="assets/2.routes-dark.png" alt="Routes Dark" /></td>
-    <td width="33.3%"><img src="assets/3.planner-dark.png" alt="Planner Dark" /></td>
+    <td width="33.3%"><img src="assets/1.live-light.png" alt="Live Light" /></td>
+    <td width="33.3%"><img src="assets/2.search-light.png" alt="Search Light" /></td>
+    <td width="33.3%"><img src="assets/3.plan-light.png" alt="Plan Light" /></td>
   </tr>
   <tr>
-    <td width="33.3%"><img src="assets/4.presets-dark.png" alt="Presets Dark" /></td>
-    <td width="33.3%"><img src="assets/5.menu-dark.png" alt="Menu Dark" /></td>
+    <td width="33.3%"><img src="assets/4.saved-light.png" alt="Saved Light" /></td>
+    <td width="33.3%"><img src="assets/5.settings-light.png" alt="Settings Light" /></td>
     <td width="33.3%"></td>
   </tr>
 </table>
@@ -71,4 +71,8 @@ NammaBMTC is built for daily commuters. Bug reports, feature suggestions, and co
   <span>&nbsp;&middot;&nbsp;</span>
   <span>UPI: <code>ramakanthacharya@axl</code></span>
 </div>
+
+<p align="center">
+  <sub>UI redesigned by <a href="https://github.com/shrivatsav-0">shrivatsav-0</a></sub>
+</p>
 

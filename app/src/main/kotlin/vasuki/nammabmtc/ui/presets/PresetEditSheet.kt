@@ -1,15 +1,18 @@
 package vasuki.nammabmtc.ui.presets
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,60 +22,54 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
-import vasuki.nammabmtc.ui.components.ShadcnButton
-import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
-import vasuki.nammabmtc.ui.components.ShadcnInput
+import vasuki.nammabmtc.ui.components.CircleIconButton
+import vasuki.nammabmtc.ui.components.NammaBottomSheet
+import vasuki.nammabmtc.ui.components.NammaChip
+import vasuki.nammabmtc.ui.components.NammaTextField
+import vasuki.nammabmtc.ui.components.PrimaryButton
+import vasuki.nammabmtc.ui.components.SecondaryButton
+import vasuki.nammabmtc.ui.theme.NammaTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PresetEditSheet(
     viewModel: PresetsViewModel,
+    @Suppress("UNUSED_PARAMETER")
     snackbarHostState: SnackbarHostState,
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val state = viewModel.editState.collectAsState().value ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = state.editingId != null
     val hasJourney = state.originQuery.isNotBlank() && state.destinationQuery.isNotBlank()
     val partialJourney = state.originQuery.isNotBlank() != state.destinationQuery.isNotBlank()
+    val trimmedRouteQuery = state.routeQuery.trim()
+    val showManualRouteOption = trimmedRouteQuery.isNotEmpty() &&
+        state.routeResults.none { it.routeNo.equals(trimmedRouteQuery, ignoreCase = true) } &&
+        state.selectedRoutes.none { it.routeNo.equals(trimmedRouteQuery, ignoreCase = true) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
-    ) {
+    NammaBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .imePadding()
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -80,187 +77,225 @@ fun PresetEditSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isEditing) "Edit Preset" else "New Preset",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = if (isEditing) "Edit preset" else "New preset",
+                    style = NammaTheme.typography.title,
+                    color = NammaTheme.colors.text
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                CircleIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close",
+                    onClick = onDismiss
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                SectionOverline("PRESET NAME")
+                Spacer(modifier = Modifier.height(6.dp))
+                NammaTextField(
+                    value = state.name,
+                    onValueChange = viewModel::updateName,
+                    placeholder = "e.g. Daily Commute",
+                    onClear = { viewModel.updateName("") },
+                    clearContentDescription = "Clear preset name",
+                    imeAction = ImeAction.Next
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                SectionOverline("JOURNEY PLANNER")
+                Spacer(modifier = Modifier.height(6.dp))
+                NammaTextField(
+                    value = state.originQuery,
+                    onValueChange = viewModel::updateOriginQuery,
+                    placeholder = "Origin stop",
+                    onClear = { viewModel.updateOriginQuery("") },
+                    clearContentDescription = "Clear origin stop",
+                    imeAction = ImeAction.Next
+                )
+                if (state.originQuery.trim().length >= 2 && state.isSearchingOrigin && state.originSuggestions.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Searching stops...",
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.size(16.dp))
-
-            SectionLabel("PRESET NAME")
-            Spacer(modifier = Modifier.size(6.dp))
-            ShadcnInput(
-                value = state.name,
-                onValueChange = { viewModel.updateName(it) },
-                placeholder = "e.g. Daily Commute",
-                leadingIcon = null,
-                imeAction = ImeAction.Next
-            )
-
-            Spacer(modifier = Modifier.size(16.dp))
-
-            SectionLabel("JOURNEY PLANNER")
-            Spacer(modifier = Modifier.size(6.dp))
-            ShadcnInput(
-                value = state.originQuery,
-                onValueChange = { viewModel.updateOriginQuery(it) },
-                placeholder = "Origin stop",
-                leadingIcon = Icons.Default.Place,
-                imeAction = ImeAction.Next
-            )
-            if (state.originSuggestions.isNotEmpty()) {
-                Spacer(modifier = Modifier.size(4.dp))
-                StopSuggestionList(
-                    stops = state.originSuggestions,
-                    onSelect = { viewModel.selectOrigin(it) }
-                )
-            }
-            Spacer(modifier = Modifier.size(8.dp))
-            ShadcnInput(
-                value = state.destinationQuery,
-                onValueChange = { viewModel.updateDestinationQuery(it) },
-                placeholder = "Destination stop",
-                leadingIcon = Icons.Default.NearMe,
-                imeAction = ImeAction.Next
-            )
-            if (state.destinationSuggestions.isNotEmpty()) {
-                Spacer(modifier = Modifier.size(4.dp))
-                StopSuggestionList(
-                    stops = state.destinationSuggestions,
-                    onSelect = { viewModel.selectDestination(it) }
-                )
-            }
-            if (partialJourney && !hasJourney) {
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(
-                    text = "Add both stops to save the journey.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.size(16.dp))
-
-            SectionLabel("ROUTE NUMBERS")
-            Spacer(modifier = Modifier.size(6.dp))
-            ShadcnInput(
-                value = state.routeQuery,
-                onValueChange = { viewModel.updateRouteQuery(it) },
-                placeholder = "Search route number",
-                leadingIcon = Icons.Default.AltRoute,
-                imeAction = ImeAction.Next
-            )
-            if (state.routeQuery.trim().length >= 2 && state.isSearchingRoutes && state.routeResults.isEmpty()) {
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(
-                    text = "Searching routes...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (state.routeResults.isNotEmpty()) {
-                Spacer(modifier = Modifier.size(4.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 180.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.routeResults.forEach { route ->
-                        RouteResultRow(
-                            label = route.routeNo.orEmpty(),
-                            onClick = { viewModel.addRoute(route) }
-                        )
-                    }
+                if (state.originSuggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StopSuggestionList(
+                        stops = state.originSuggestions,
+                        onSelect = viewModel::selectOrigin
+                    )
                 }
-            }
-            if (state.routeQuery.isNotBlank() &&
-                state.routeQuery.trim().length >= 2 &&
-                state.routeResults.none { it.routeNo.equals(state.routeQuery.trim(), ignoreCase = true) } &&
-                state.selectedRoutes.none { it.routeNo.equals(state.routeQuery.trim(), ignoreCase = true) }
-            ) {
-                RouteResultRow(
-                    label = "Use \"${state.routeQuery.trim()}\" as typed",
-                    onClick = { viewModel.addRouteManual() }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                NammaTextField(
+                    value = state.destinationQuery,
+                    onValueChange = viewModel::updateDestinationQuery,
+                    placeholder = "Destination stop",
+                    onClear = { viewModel.updateDestinationQuery("") },
+                    clearContentDescription = "Clear destination stop",
+                    imeAction = ImeAction.Next
                 )
-            }
-            if (state.selectedRoutes.isNotEmpty()) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    state.selectedRoutes.forEach { route ->
-                        SelectedChipRow(
-                            icon = Icons.Default.AltRoute,
-                            label = route.routeNo,
-                            onRemove = { viewModel.removeRoute(route.routeNo) }
-                        )
-                    }
+                if (state.destinationQuery.trim().length >= 2 && state.isSearchingDestination && state.destinationSuggestions.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Searching stops...",
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted
+                    )
                 }
-            }
+                if (state.destinationSuggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StopSuggestionList(
+                        stops = state.destinationSuggestions,
+                        onSelect = viewModel::selectDestination
+                    )
+                }
+                if (partialJourney && !hasJourney) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Add both stops to save the journey.",
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted
+                    )
+                }
 
-            Spacer(modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-            SectionLabel("VEHICLE NUMBERS")
-            Spacer(modifier = Modifier.size(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShadcnInput(
-                    value = state.vehicleInput,
-                    onValueChange = { viewModel.updateVehicleInput(it) },
-                    placeholder = "e.g. KA-01-F-1234",
-                    leadingIcon = Icons.Default.DirectionsBus,
+                SectionOverline("ROUTE NUMBERS")
+                Spacer(modifier = Modifier.height(6.dp))
+                NammaTextField(
+                    value = state.routeQuery,
+                    onValueChange = viewModel::updateRouteQuery,
+                    placeholder = "Search route number",
+                    onClear = { viewModel.updateRouteQuery("") },
+                    clearContentDescription = "Clear route search",
                     imeAction = ImeAction.Done,
-                    onSearch = { viewModel.addVehicle() },
-                    modifier = Modifier.weight(1f)
+                    onImeAction = { viewModel.addRouteManual() }
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                ShadcnButton(
-                    text = "Add",
-                    onClick = { viewModel.addVehicle() },
-                    variant = ShadcnButtonVariant.OUTLINE
-                )
-            }
-            if (state.selectedVehicles.isNotEmpty()) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    state.selectedVehicles.forEach { vehicle ->
-                        SelectedChipRow(
-                            icon = Icons.Default.DirectionsBus,
-                            label = vehicle,
-                            onRemove = { viewModel.removeVehicle(vehicle) }
-                        )
+                if (trimmedRouteQuery.length >= 2 && state.isSearchingRoutes && state.routeResults.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Searching routes...",
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted
+                    )
+                }
+                if (state.routeResults.isNotEmpty() || showManualRouteOption) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.routeResults.forEach { route ->
+                            SuggestionRow(
+                                icon = Icons.Default.AltRoute,
+                                label = route.routeNo.orEmpty(),
+                                trailingLabel = "Add",
+                                onClick = { viewModel.addRoute(route) }
+                            )
+                        }
+                        if (showManualRouteOption) {
+                            SuggestionRow(
+                                icon = Icons.Default.AltRoute,
+                                label = "Add \"$trimmedRouteQuery\"",
+                                trailingLabel = "Add",
+                                onClick = { viewModel.addRouteManual() }
+                            )
+                        }
+                    }
+                }
+                if (state.selectedRoutes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        state.selectedRoutes.forEach { route ->
+                            NammaChip(
+                                label = route.routeNo,
+                                onRemove = { viewModel.removeRoute(route.routeNo) },
+                                removeContentDescription = "Remove route ${route.routeNo}"
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                SectionOverline("VEHICLE NUMBERS")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NammaTextField(
+                        value = state.vehicleInput,
+                        onValueChange = viewModel::updateVehicleInput,
+                        placeholder = "e.g. KA-57-F-1234",
+                        onClear = { viewModel.updateVehicleInput("") },
+                        clearContentDescription = "Clear vehicle number",
+                        imeAction = ImeAction.Done,
+                        onImeAction = { viewModel.addVehicle() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SecondaryButton(
+                        text = "Add",
+                        onClick = { viewModel.addVehicle() },
+                        enabled = state.vehicleInput.isNotBlank(),
+                        showBorder = true
+                    )
+                }
+                if (state.selectedVehicles.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        state.selectedVehicles.forEach { vehicle ->
+                            NammaChip(
+                                label = vehicle,
+                                onRemove = { viewModel.removeVehicle(vehicle) },
+                                removeContentDescription = "Remove vehicle $vehicle"
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            ShadcnButton(
-                text = if (isEditing) "Save Changes" else "Save Preset",
+            PrimaryButton(
+                text = "Save preset",
                 onClick = onSave,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = state.name.isNotBlank()
+                enabled = state.name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
 
 @Composable
-private fun SectionLabel(title: String) {
+private fun SectionOverline(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        style = NammaTheme.typography.overline,
+        color = NammaTheme.colors.muted
     )
 }
 
@@ -274,7 +309,7 @@ private fun StopSuggestionList(
             .fillMaxWidth()
             .heightIn(max = 180.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         stops.forEach { stop ->
             SuggestionRow(
@@ -288,114 +323,51 @@ private fun StopSuggestionList(
 
 @Composable
 private fun SuggestionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailingLabel: String? = null
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 44.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = NammaTheme.colors.surface2,
+        border = BorderStroke(1.dp, NammaTheme.colors.border)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun RouteResultRow(
-    label: String,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Default.AltRoute,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = "Add",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-@Composable
-private fun SelectedChipRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onRemove: () -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Remove",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
+                imageVector = icon,
+                contentDescription = null,
+                tint = NammaTheme.colors.accentText,
+                modifier = Modifier.size(18.dp)
             )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = NammaTheme.typography.bodyRegular,
+                color = NammaTheme.colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!trailingLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = trailingLabel,
+                    style = NammaTheme.typography.body,
+                    color = NammaTheme.colors.accentText
+                )
+            }
         }
     }
 }

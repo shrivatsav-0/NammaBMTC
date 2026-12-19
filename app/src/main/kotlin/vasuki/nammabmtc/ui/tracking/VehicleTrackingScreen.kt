@@ -1,8 +1,13 @@
 package vasuki.nammabmtc.ui.tracking
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,845 +31,1382 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SensorsOff
-import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.Divider
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Navigation
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
-import vasuki.nammabmtc.ui.components.ShadcnBadge
-import vasuki.nammabmtc.ui.components.ShadcnButton
-import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
-import vasuki.nammabmtc.ui.components.ShadcnCard
-import vasuki.nammabmtc.ui.components.ShadcnEmptyState
-import vasuki.nammabmtc.ui.components.ShadcnInput
-import vasuki.nammabmtc.ui.components.ShadcnLoading
-import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
-import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
+import vasuki.nammabmtc.data.model.LiveLocationItem
+import vasuki.nammabmtc.data.model.RouteStopItem
+import vasuki.nammabmtc.data.model.VehicleItem
+import vasuki.nammabmtc.data.repository.RecentRouteItem
+import vasuki.nammabmtc.data.util.EtaParser
+import vasuki.nammabmtc.domain.RouteGeometrySanitizer
+import vasuki.nammabmtc.ui.components.BadgeKind
+import vasuki.nammabmtc.ui.components.Banner
+import vasuki.nammabmtc.ui.components.CircleIconButton
+import vasuki.nammabmtc.ui.components.EmptyState
+import vasuki.nammabmtc.ui.components.FloatingCard
+import vasuki.nammabmtc.ui.components.NammaCard
+import vasuki.nammabmtc.ui.components.NammaChip
+import vasuki.nammabmtc.ui.components.NammaSheetSurface
+import vasuki.nammabmtc.ui.components.PillSearchField
+import vasuki.nammabmtc.ui.components.PrimaryButton
+import vasuki.nammabmtc.ui.components.SecondaryButton
+import vasuki.nammabmtc.ui.components.StatusBadge
+import vasuki.nammabmtc.ui.components.StopTimelineState
+import vasuki.nammabmtc.ui.components.TimelineStop
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
-import vasuki.nammabmtc.ui.theme.Amber600
+import vasuki.nammabmtc.ui.theme.NammaTheme
+
+sealed class LastSearchedTarget {
+    abstract val label: String
+
+    data class Vehicle(val query: String) : LastSearchedTarget() {
+        override val label: String get() = query
+    }
+
+    data class Route(val routeNo: String, val routeParentId: Int? = null) : LastSearchedTarget() {
+        override val label: String get() = routeNo
+    }
+}
+
+private data class TrackingSnapshot(
+    val busPosition: LatLng?,
+    val routeNo: String?,
+    val plate: String,
+    val destination: String,
+    val nextStopName: String,
+    val targetStopIndex: Int,
+    val etaMinutes: Long?,
+    val isEtaEstimated: Boolean,
+    val progressFraction: Float,
+    val stopPositions: List<LatLng>,
+    val travelledGeometry: List<LatLng>,
+    val badgeKind: BadgeKind
+)
 
 @Composable
 fun VehicleTrackingScreen(
     viewModel: VehicleTrackingViewModel,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSaveBus: (VehicleItem) -> Unit = {},
+    onShowDetailChange: (Boolean) -> Unit = {},
+    lastSearchedTarget: LastSearchedTarget? = null,
+    recentRoutes: List<RecentRouteItem> = emptyList(),
+    onTrackLastSearched: (LastSearchedTarget) -> Unit = { target ->
+        if (target is LastSearchedTarget.Vehicle) {
+            viewModel.updateSearchQuery(target.query)
+            viewModel.searchVehicle(target.query)
+        }
+    },
+    onSelectRecentRoute: (RecentRouteItem) -> Unit = {},
+    onSelectPlateTarget: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     val pinnedVehicles by viewModel.pinnedVehicles.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    var viewMode by remember { mutableIntStateOf(1) }
+
+    var showDetail by remember { mutableStateOf(false) }
+    var showStopsOnMap by remember { mutableStateOf(true) }
     var recenterSignal by remember { mutableIntStateOf(0) }
+    var selectedStopPosition by remember { mutableStateOf<LatLng?>(null) }
+    var isSavedFeedback by remember { mutableStateOf(false) }
+
     val live = state.liveLocation
+    val hasTrackedData = state.selectedVehicle != null &&
+        (live != null || state.routeStops.isNotEmpty() || state.isSimulated)
+    val isLocating = !hasTrackedData && (
+        state.isLoading ||
+            (state.selectedVehicle != null && live == null && state.routeStops.isEmpty() && !state.isSimulated)
+        )
+    val isPicker = !hasTrackedData && !state.isLoading &&
+        state.selectedVehicle == null && state.searchResults.size > 1
+    val isErrorState = !hasTrackedData && !state.isLoading &&
+        state.selectedVehicle == null && state.errorMessage != null
+
+    LaunchedEffect(state.selectedVehicle?.vehicleId, state.selectedVehicle?.vehicleRegNo) {
+        isSavedFeedback = false
+        selectedStopPosition = null
+        if (!hasTrackedData) {
+            showDetail = false
+        }
+    }
+
+    LaunchedEffect(showDetail, hasTrackedData) {
+        onShowDetailChange(showDetail && hasTrackedData)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onShowDetailChange(false) }
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.setTrackingActive(true)
         onPauseOrDispose { viewModel.setTrackingActive(false) }
     }
 
+    BackHandler(enabled = showDetail) {
+        showDetail = false
+    }
+
     BackHandler(
-        enabled = state.selectedVehicle != null ||
-            live != null ||
-            state.searchResults.isNotEmpty() ||
-            state.errorMessage != null
+        enabled = !showDetail && (
+            state.selectedVehicle != null ||
+                live != null ||
+                state.searchResults.isNotEmpty() ||
+                state.errorMessage != null
+            )
     ) {
+        showDetail = false
         viewModel.resetSearch()
+    }
+
+    val nowMillis by produceState(System.currentTimeMillis(), state.lastCheckedAtMillis, state.lastDataChangeAtMillis) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(5_000L)
+        }
+    }
+
+    val trackingSnapshot = remember(state, nowMillis) {
+        buildTrackingSnapshot(state = state, nowMillis = nowMillis)
+    }
+
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    when {
+        isErrorState -> {
+            VehicleNotFoundContent(
+                query = state.searchQuery,
+                isSearchFailed = state.searchFailed,
+                errorMessage = state.errorMessage.orEmpty(),
+                onQueryChange = viewModel::updateSearchQuery,
+                onSearch = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                    viewModel.searchVehicle()
+                },
+                onClear = {
+                    viewModel.resetSearch()
+                    viewModel.updateSearchQuery("")
+                },
+                onRetry = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                    viewModel.searchVehicle()
+                },
+                modifier = modifier
+            )
+        }
+
+        isPicker -> {
+            VehiclePickerContent(
+                query = state.searchQuery,
+                results = state.searchResults,
+                onOpenSearch = onOpenSearch,
+                onOpenSettings = onOpenSettings,
+                onSelectVehicle = { vehicle -> viewModel.trackVehicle(vehicle) },
+                modifier = modifier
+            )
+        }
+
+        hasTrackedData && showDetail -> {
+            BusDetailContent(
+                state = state,
+                snapshot = trackingSnapshot,
+                showStopsOnMap = showStopsOnMap,
+                selectedStopPosition = selectedStopPosition,
+                recenterSignal = recenterSignal,
+                isSavedFeedback = isSavedFeedback,
+                onBack = { showDetail = false },
+                onStopClick = { pos -> selectedStopPosition = pos },
+                onSaveBus = {
+                    state.selectedVehicle?.let { vehicle ->
+                        onSaveBus(vehicle)
+                        isSavedFeedback = true
+                    }
+                },
+                onRecenter = {
+                    selectedStopPosition = null
+                    recenterSignal++
+                },
+                modifier = modifier
+            )
+        }
+
+        else -> {
+            val markers = remember(
+                trackingSnapshot.busPosition,
+                live?.heading,
+                trackingSnapshot.plate,
+                trackingSnapshot.routeNo,
+                trackingSnapshot.nextStopName,
+                live?.vehicleId,
+                state.selectedVehicle?.vehicleId,
+                state.isSimulated
+            ) {
+                val pos = trackingSnapshot.busPosition
+                if (pos != null && hasTrackedData) {
+                    listOf(
+                        MapMarkerData(
+                            id = (live?.vehicleId ?: state.selectedVehicle?.vehicleId)?.toString() ?: "bus",
+                            position = pos,
+                            title = trackingSnapshot.plate + if (state.isSimulated) " (Estimated)" else "",
+                            snippet = trackingSnapshot.nextStopName,
+                            heading = live?.heading ?: 0f,
+                            isBus = true,
+                            isEstimated = state.isSimulated,
+                            isSelected = true
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+
+            val visibleStops = if (hasTrackedData && showStopsOnMap) {
+                trackingSnapshot.stopPositions
+            } else {
+                emptyList()
+            }
+
+            val visibleRoute = if (hasTrackedData) state.routeWaypoints else emptyList()
+            val visibleTravelled = if (hasTrackedData) trackingSnapshot.travelledGeometry else emptyList()
+            val trackingKey = if (hasTrackedData) {
+                state.selectedVehicle?.vehicleId ?: live?.vehicleId ?: state.selectedVehicle?.vehicleRegNo?.hashCode()
+            } else {
+                null
+            }
+
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(NammaTheme.colors.ink)
+            ) {
+                BusMapView(
+                    modifier = Modifier.fillMaxSize(),
+                    busMarkers = markers,
+                    stopPositions = visibleStops,
+                    routeGeometry = visibleRoute,
+                    travelledGeometry = visibleTravelled,
+                    focusPosition = state.focusPosition ?: trackingSnapshot.busPosition,
+                    trackingKey = trackingKey,
+                    recenterSignal = recenterSignal,
+                    isEstimated = state.isSimulated,
+                    showAttribution = true,
+                    attributionBottomPadding = navBottomInset + 8.dp
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 12.dp)
+                ) {
+                    PillSearchField(
+                        query = "",
+                        placeholder = "Bus or route number",
+                        onClick = onOpenSearch,
+                        onSettingsClick = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+
+                    if ((hasTrackedData || isLocating) && (state.isSimulated || state.refreshError != null)) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Banner(
+                            text = if (state.isRefreshing) {
+                                "Reconnecting to BMTC..."
+                            } else {
+                                "Reconnecting to BMTC · tap to retry"
+                            },
+                            icon = Icons.Default.Refresh,
+                            onClick = { viewModel.retryLive() },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    } else if (!isLocating) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PinnedAndRecentBusChips(
+                            activePlate = if (hasTrackedData) trackingSnapshot.plate else null,
+                            activeChipLabel = if (hasTrackedData) {
+                                buildActiveChipLabel(trackingSnapshot)
+                            } else {
+                                null
+                            },
+                            activeIsLive = hasTrackedData && trackingSnapshot.badgeKind == BadgeKind.LIVE_DOT,
+                            pinnedVehicles = pinnedVehicles,
+                            recentVehicles = state.recentSearches,
+                            recentRoutes = recentRoutes,
+                            onSelectPlate = { plate ->
+                                onSelectPlateTarget(plate)
+                                viewModel.updateSearchQuery(plate)
+                                viewModel.searchVehicle(plate)
+                            },
+                            onSelectRoute = onSelectRecentRoute,
+                            onAddClick = onOpenSearch
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 100.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (!isLocating) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                CircleIconButton(
+                                    icon = Icons.Outlined.Navigation,
+                                    contentDescription = "Recenter map",
+                                    onClick = { recenterSignal++ }
+                                )
+                                CircleIconButton(
+                                    icon = Icons.Outlined.Layers,
+                                    contentDescription = if (showStopsOnMap) {
+                                        "Hide stop markers"
+                                    } else {
+                                        "Show stop markers"
+                                    },
+                                    iconTint = if (showStopsOnMap && hasTrackedData) {
+                                        NammaTheme.colors.accentText
+                                    } else {
+                                        NammaTheme.colors.text
+                                    },
+                                    onClick = { showStopsOnMap = !showStopsOnMap }
+                                )
+                            }
+                        }
+                    }
+
+                    when {
+                        isLocating -> {
+                            LocatingBusCard(
+                                plate = state.selectedVehicle?.vehicleRegNo
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: state.searchQuery.ifBlank { "Locating" },
+                                statusText = if (state.refreshError != null) {
+                                    "Waiting for live GPS · tap banner to retry"
+                                } else {
+                                    "Waiting for live GPS"
+                                }
+                            )
+                        }
+
+                        hasTrackedData -> {
+                            LiveEtaFloatingCard(
+                                snapshot = trackingSnapshot,
+                                isSimulated = state.isSimulated,
+                                lastCheckedAtMillis = state.lastCheckedAtMillis,
+                                nowMillis = nowMillis,
+                                onClick = { showDetail = true }
+                            )
+                        }
+
+                        else -> {
+                            HomePromptCard(
+                                lastSearchedTarget = lastSearchedTarget,
+                                pinnedVehicles = pinnedVehicles,
+                                recentVehicles = state.recentSearches,
+                                recentRoutes = recentRoutes,
+                                onOpenSearch = onOpenSearch,
+                                onTrackTarget = onTrackLastSearched
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedAndRecentBusChips(
+    activePlate: String?,
+    activeChipLabel: String?,
+    activeIsLive: Boolean,
+    pinnedVehicles: List<String>,
+    recentVehicles: List<String>,
+    recentRoutes: List<RecentRouteItem>,
+    onSelectPlate: (String) -> Unit,
+    onSelectRoute: (RecentRouteItem) -> Unit,
+    onAddClick: () -> Unit
+) {
+    val activeKey = activePlate?.let(::normalizePlateKey)
+    val otherPlates = remember(pinnedVehicles, recentVehicles, activeKey) {
+        val seen = HashSet<String>()
+        if (activeKey != null) seen.add(activeKey)
+        buildList {
+            for (plate in pinnedVehicles + recentVehicles) {
+                val key = normalizePlateKey(plate)
+                if (key.isNotEmpty() && seen.add(key)) {
+                    add(plate)
+                }
+            }
+        }.take(4)
+    }
+    val visibleRoutes = remember(recentRoutes) {
+        recentRoutes.distinctBy { it.routeNo.trim().uppercase() }.take(3)
+    }
+
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (activeChipLabel != null && activePlate != null) {
+            item(key = "active_$activePlate") {
+                NammaChip(
+                    label = activeChipLabel,
+                    selected = true,
+                    showLiveDot = activeIsLive,
+                    onClick = { onSelectPlate(activePlate) }
+                )
+            }
+        }
+
+        items(visibleRoutes, key = { "route_${it.routeNo}" }) { route ->
+            NammaChip(
+                label = route.routeNo,
+                selected = false,
+                onClick = { onSelectRoute(route) }
+            )
+        }
+
+        items(otherPlates, key = { "bus_$it" }) { plate ->
+            NammaChip(
+                label = plate,
+                selected = false,
+                onClick = { onSelectPlate(plate) }
+            )
+        }
+
+        item(key = "add_bus") {
+            NammaChip(
+                label = "+ Add",
+                selected = false,
+                onClick = onAddClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveEtaFloatingCard(
+    snapshot: TrackingSnapshot,
+    isSimulated: Boolean,
+    lastCheckedAtMillis: Long?,
+    nowMillis: Long,
+    onClick: () -> Unit
+) {
+    FloatingCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RouteOrPlateBadge(
+                    text = snapshot.routeNo?.takeIf { it.isNotBlank() } ?: snapshot.plate
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "to ${snapshot.destination}",
+                    style = NammaTheme.typography.bodyRegular,
+                    color = NammaTheme.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            StatusBadge(kind = snapshot.badgeKind)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val etaText = when {
+            snapshot.etaMinutes == null -> "--"
+            isSimulated || snapshot.isEtaEstimated -> "~${snapshot.etaMinutes}"
+            else -> snapshot.etaMinutes.toString()
+        }
+
+        AnimatedContent(
+            targetState = etaText,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(150))
+            },
+            label = "liveEtaDigits"
+        ) { animatedEta ->
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = animatedEta,
+                    style = NammaTheme.typography.display,
+                    color = NammaTheme.colors.text,
+                    modifier = Modifier.alignByBaseline()
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "min",
+                    style = NammaTheme.typography.title,
+                    color = NammaTheme.colors.muted,
+                    modifier = Modifier.alignByBaseline()
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        EtaProgressBar(
+            fraction = snapshot.progressFraction,
+            dashed = isSimulated
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (isSimulated) {
+            Text(
+                text = "Simulated along the route from the last ETA",
+                style = NammaTheme.typography.caption,
+                color = NammaTheme.colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            val checkedLabel = formatCheckedAge(lastCheckedAtMillis, nowMillis)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${snapshot.plate} · ${snapshot.nextStopName}",
+                    style = NammaTheme.typography.caption,
+                    color = NammaTheme.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (checkedLabel != null) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = checkedLabel,
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocatingBusCard(
+    plate: String,
+    statusText: String
+) {
+    FloatingCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RouteOrPlateBadge(text = plate)
+            Text(
+                text = "Locating bus...",
+                style = NammaTheme.typography.bodyRegular,
+                color = NammaTheme.colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Box(
+            modifier = Modifier
+                .size(width = 108.dp, height = 52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(NammaTheme.colors.surface2)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(NammaTheme.colors.surface2)
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = statusText,
+            style = NammaTheme.typography.caption,
+            color = NammaTheme.colors.muted
+        )
+    }
+}
+
+@Composable
+private fun HomePromptCard(
+    lastSearchedTarget: LastSearchedTarget?,
+    pinnedVehicles: List<String>,
+    recentVehicles: List<String>,
+    recentRoutes: List<RecentRouteItem>,
+    onOpenSearch: () -> Unit,
+    onTrackTarget: (LastSearchedTarget) -> Unit
+) {
+    val primaryTarget = remember(lastSearchedTarget, pinnedVehicles, recentVehicles, recentRoutes) {
+        lastSearchedTarget
+            ?: recentRoutes.firstOrNull()?.let { LastSearchedTarget.Route(it.routeNo, it.routeParentId) }
+            ?: recentVehicles.firstOrNull()?.let { LastSearchedTarget.Vehicle(it) }
+            ?: pinnedVehicles.firstOrNull()?.let { LastSearchedTarget.Vehicle(it) }
+    }
+
+    FloatingCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Search a bus or route",
+            style = NammaTheme.typography.title,
+            color = NammaTheme.colors.text
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (primaryTarget != null) {
+                "Pick a saved route or bus above, or search by plate, route, or stop."
+            } else {
+                "Enter a bus plate like KA-57-F-1234 or a route like 266-T."
+            },
+            style = NammaTheme.typography.caption,
+            color = NammaTheme.colors.muted
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        if (primaryTarget != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PrimaryButton(
+                    text = "Track ${primaryTarget.label}",
+                    onClick = { onTrackTarget(primaryTarget) },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "Search",
+                    onClick = onOpenSearch,
+                    compact = true
+                )
+            }
+        } else {
+            PrimaryButton(
+                text = "Search buses & routes",
+                onClick = onOpenSearch,
+                compact = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun VehicleNotFoundContent(
+    query: String,
+    isSearchFailed: Boolean,
+    errorMessage: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClear: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NammaTheme.colors.ink)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        PillSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            onClear = onClear,
+            onSearch = onSearch,
+            leadingIconTint = NammaTheme.colors.accentText,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+
+        EmptyState(
+            icon = Icons.Default.WarningAmber,
+            title = if (isSearchFailed) "Can't search right now" else "Vehicle not found",
+            caption = errorMessage.ifBlank { "Check the vehicle number and try again." },
+            actionLabel = "Retry",
+            actionIcon = Icons.Default.Refresh,
+            onAction = onRetry,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = 64.dp)
+        )
+    }
+}
+
+@Composable
+private fun VehiclePickerContent(
+    query: String,
+    results: List<VehicleItem>,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectVehicle: (VehicleItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NammaTheme.colors.ink)
+            .statusBarsPadding()
+    ) {
+        PillSearchField(
+            query = query,
+            placeholder = "Bus or route number",
+            onClick = onOpenSearch,
+            onSettingsClick = onOpenSettings,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+
+        Text(
+            text = "MATCHING BUSES (${results.size})",
+            style = NammaTheme.typography.overline,
+            color = NammaTheme.colors.muted,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(results, key = { it.vehicleId ?: it.vehicleRegNo.orEmpty() }) { vehicle ->
+                val plate = vehicle.vehicleRegNo?.takeIf { it.isNotBlank() }
+                    ?: "Bus #${vehicle.vehicleId ?: ""}"
+                NammaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelectVehicle(vehicle) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = plate,
+                                style = NammaTheme.typography.title,
+                                color = NammaTheme.colors.text
+                            )
+                            Text(
+                                text = vehicle.vehicleId?.let { "Vehicle ID $it" } ?: "Tap to track live",
+                                style = NammaTheme.typography.caption,
+                                color = NammaTheme.colors.muted
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "TRACK",
+                                style = NammaTheme.typography.overline,
+                                color = NammaTheme.colors.accentText
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = NammaTheme.colors.accentText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BusDetailContent(
+    state: VehicleTrackingUiState,
+    snapshot: TrackingSnapshot,
+    showStopsOnMap: Boolean,
+    selectedStopPosition: LatLng?,
+    recenterSignal: Int,
+    isSavedFeedback: Boolean,
+    onBack: () -> Unit,
+    onStopClick: (LatLng) -> Unit,
+    onSaveBus: () -> Unit,
+    onRecenter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val live = state.liveLocation
+    val markers = remember(
+        snapshot.busPosition,
+        live?.heading,
+        snapshot.plate,
+        snapshot.nextStopName,
+        live?.vehicleId,
+        state.selectedVehicle?.vehicleId,
+        state.isSimulated
+    ) {
+        val pos = snapshot.busPosition
+        if (pos != null) {
+            listOf(
+                MapMarkerData(
+                    id = (live?.vehicleId ?: state.selectedVehicle?.vehicleId)?.toString() ?: "bus",
+                    position = pos,
+                    title = snapshot.plate,
+                    snippet = snapshot.nextStopName,
+                    heading = live?.heading ?: 0f,
+                    isBus = true,
+                    isEstimated = state.isSimulated,
+                    isSelected = true
+                )
+            )
+        } else {
+            emptyList()
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(NammaTheme.colors.ink)
     ) {
-        val hasRouteInfo = state.selectedVehicle != null && (live != null || state.routeStops.isNotEmpty())
-        if (!hasRouteInfo) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.42f)
+        ) {
+            BusMapView(
+                modifier = Modifier.fillMaxSize(),
+                busMarkers = markers,
+                stopPositions = if (showStopsOnMap) snapshot.stopPositions else emptyList(),
+                routeGeometry = state.routeWaypoints,
+                travelledGeometry = snapshot.travelledGeometry,
+                focusPosition = selectedStopPosition ?: state.focusPosition ?: snapshot.busPosition,
+                selectedStopPosition = selectedStopPosition,
+                trackingKey = if (selectedStopPosition == null) {
+                    state.selectedVehicle?.vehicleId ?: live?.vehicleId
+                } else {
+                    null
+                },
+                recenterSignal = recenterSignal,
+                isEstimated = state.isSimulated,
+                showAttribution = true,
+                attributionBottomPadding = 8.dp
+            )
+
+            CircleIconButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Back to live map",
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, top = 12.dp)
+            )
+        }
+
+        NammaSheetSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.58f),
+            showHandle = true,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp)
+        ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .fillMaxSize()
+                    .navigationBarsPadding()
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ShadcnInput(
-                        value = state.searchQuery,
-                        onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = "Enter vehicle number",
-                        onSearch = {
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            viewModel.searchVehicle()
-                        },
-                        modifier = Modifier.weight(1f)
+                    RouteOrPlateBadge(
+                        text = snapshot.routeNo?.takeIf { it.isNotBlank() } ?: snapshot.plate
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    ShadcnButton(
-                        text = "Track",
-                        onClick = {
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            viewModel.searchVehicle()
-                        },
-                        enabled = state.searchQuery.isNotBlank() && !state.isLoading
-                    )
-                }
-
-                if (state.recentSearches.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.recentSearches.take(5)) { recent ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable {
-                                        keyboardController?.hide()
-                                        focusManager.clearFocus()
-                                        viewModel.updateSearchQuery(recent)
-                                        viewModel.searchVehicle(recent)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = recent,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            when {
-                state.isLoading -> {
-                    ShadcnLoading(
-                        text = if (state.selectedVehicle != null) "Loading live tracking..." else "Locating bus...",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                state.selectedVehicle != null && state.refreshError != null -> {
-                    TrackingUnavailableState(
-                        icon = Icons.Default.WifiOff,
-                        title = "Can't load live location",
-                        description = state.refreshError ?: "BMTC did not respond.",
-                        actionLabel = "Retry",
-                        onAction = viewModel::refreshNow,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                state.selectedVehicle != null && state.routeStops.isEmpty() -> {
-                    TrackingUnavailableState(
-                        icon = Icons.Default.DirectionsBus,
-                        title = "Waiting for live GPS",
-                        description = "BMTC is not reporting this bus right now.",
-                        actionLabel = "Check again",
-                        onAction = viewModel::refreshNow,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                state.errorMessage != null -> {
-                    ShadcnEmptyState(
-                        icon = Icons.Default.DirectionsBus,
-                        title = if (state.searchFailed) "Can't search right now" else "Vehicle Not Found",
-                        description = state.errorMessage ?: "Check the vehicle number and try again.",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                state.searchResults.size > 1 && state.selectedVehicle == null -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(state.searchResults) { vehicle ->
-                            ShadcnCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { viewModel.trackVehicle(vehicle) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = vehicle.vehicleRegNo.orEmpty(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    ShadcnBadge(text = "Track Now")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        ShadcnEmptyState(
-                            icon = Icons.Default.DirectionsBus,
-                            title = "Track Any BMTC Bus",
-                            description = "Enter vehicle number above or select an active bus to see live location on the map."
-                        )
-                        if (pinnedVehicles.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "PINNED BUSES",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(pinnedVehicles) { regNo ->
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                            .clickable {
-                                                keyboardController?.hide()
-                                                focusManager.clearFocus()
-                                                viewModel.updateSearchQuery(regNo)
-                                                viewModel.searchVehicle(regNo)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PushPin,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = regNo,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            val busPos = if (live?.latitude != null &&
-                live.longitude != null &&
-                live.latitude in 11.0..15.5 &&
-                live.longitude in 75.0..80.0
-            ) {
-                LatLng(live.latitude, live.longitude)
-            } else {
-                null
-            }
-
-            val originStation = state.routeStops.firstOrNull()?.sourceStation
-                ?: state.routeStops.firstOrNull()?.stationName
-                ?: live?.previousStop
-                ?: "Not Available"
-            val destStation = state.routeStops.firstOrNull()?.destinationStation
-                ?: state.routeStops.lastOrNull()?.stationName
-                ?: live?.nextStop
-                ?: "Not Available"
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                ShadcnCard(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { viewModel.resetSearch() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Default.DirectionsBus,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = live?.vehicleNumber ?: state.selectedVehicle?.vehicleRegNo ?: state.searchQuery,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val displayRouteNo = live?.routeNo ?: state.routeStops.firstOrNull()?.routeNo
-                                if (!displayRouteNo.isNullOrEmpty()) {
-                                    ShadcnBadge(
-                                        text = displayRouteNo,
-                                        backgroundColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                                if (state.isSimulated) {
-                                    ShadcnBadge(
-                                        text = "ESTIMATED",
-                                        backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                } else if (live != null) {
-                                    LiveStatusBadge(
-                                        isTrackerOff = live.lastReceivedDateTimeFlag == 1,
-                                        lastDataChangeAtMillis = state.lastDataChangeAtMillis
-                                    )
-                                } else {
-                                    ShadcnBadge(
-                                        text = "GPS IDLE",
-                                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                        if (state.isSimulated) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.SensorsOff,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Column {
-                                            Text(
-                                                text = "Estimated Position (API Offline)",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                            Text(
-                                                text = "Simulated along route based on ETA",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                                            )
-                                        }
-                                    }
-                                    ShadcnButton(
-                                        text = if (state.isRefreshing) "Checking..." else "Retry Live",
-                                        onClick = viewModel::refreshNow,
-                                        enabled = !state.isRefreshing,
-                                        variant = ShadcnButtonVariant.OUTLINE
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = originStation,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = if (originStation == "Not Available") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = destStation,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = if (destStation == "Not Available") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                FreshnessLabel(
-                                    lastCheckedAtMillis = state.lastCheckedAtMillis,
-                                    feedTime = live?.lastRefreshOn,
-                                    refreshError = state.refreshError,
-                                    isSimulated = state.isSimulated,
-                                    onRetry = viewModel::refreshNow
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            ShadcnRefreshIconButton(
-                                isRefreshing = state.isRefreshing,
-                                onClick = viewModel::refreshNow,
-                                contentDescription = "Refresh vehicle location"
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                ShadcnSegmentedControl(
-                    items = listOf("List View", "Map View"),
-                    selectedIndex = viewMode,
-                    onItemSelected = { viewMode = it },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (viewMode == 1) {
-                val markers = remember(busPos, live?.heading, live?.vehicleNumber, live?.routeNo, live?.nextStop, live?.vehicleId) {
-                    if (busPos != null && live != null) {
-                        listOf(
-                            MapMarkerData(
-                                id = live.vehicleId?.toString() ?: "bus",
-                                position = busPos,
-                                title = (live.vehicleNumber ?: "BMTC Bus") + if (state.isSimulated) " (Estimated)" else "",
-                                snippet = if (state.isSimulated) "Status: Simulated ETA | Next: ${live.nextStop.orEmpty()}" else "Route: ${live.routeNo.orEmpty()} | Next: ${live.nextStop.orEmpty()}",
-                                heading = live.heading ?: 0f,
-                                isBus = true
-                            )
+                    if (!snapshot.routeNo.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = snapshot.plate,
+                            style = NammaTheme.typography.bodyRegular,
+                            color = NammaTheme.colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     } else {
-                        emptyList()
+                        Spacer(modifier = Modifier.weight(1f))
                     }
+                    StatusBadge(kind = snapshot.badgeKind)
                 }
 
-                val stopPositions = remember(state.routeStops) {
-                    state.routeStops.mapNotNull { stop ->
-                        val lat = stop.latitude
-                        val lon = stop.longitude
-                        if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                            LatLng(lat, lon)
-                        } else {
-                            null
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .clipToBounds()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BusMapView(
-                        modifier = Modifier.fillMaxSize(),
-                        busMarkers = markers,
-                        stopPositions = stopPositions,
-                        routeGeometry = state.routeWaypoints,
-                        focusPosition = state.focusPosition ?: busPos,
-                        trackingKey = state.selectedVehicle?.vehicleId ?: live?.vehicleId,
-                        recenterSignal = recenterSignal
+                    Text(
+                        text = snapshot.nextStopName,
+                        style = NammaTheme.typography.titleL.copy(
+                            fontSize = 24.sp,
+                            lineHeight = 28.sp
+                        ),
+                        color = NammaTheme.colors.text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-
-                    if (busPos != null) {
-                        FloatingActionButton(
-                            onClick = { recenterSignal++ },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .navigationBarsPadding()
-                                .padding(16.dp)
-                                .size(56.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
-                                contentDescription = "Recenter on bus"
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    val etaDisplay = when {
+                        snapshot.etaMinutes == null -> "--"
+                        state.isSimulated || snapshot.isEtaEstimated -> "~${snapshot.etaMinutes}"
+                        else -> snapshot.etaMinutes.toString()
+                    }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = etaDisplay,
+                            style = NammaTheme.typography.titleL,
+                            color = NammaTheme.colors.text,
+                            modifier = Modifier.alignByBaseline()
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "min",
+                            style = NammaTheme.typography.body,
+                            color = NammaTheme.colors.muted,
+                            modifier = Modifier.alignByBaseline()
+                        )
                     }
                 }
-            } else {
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 if (state.routeStops.isEmpty()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f)
-                            .padding(24.dp),
+                            .fillMaxWidth()
+                            .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DirectionsBus,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Text(
-                                text = "No running trips are available",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "No stop timeline available for this trip.",
+                            style = NammaTheme.typography.caption,
+                            color = NammaTheme.colors.muted
+                        )
                     }
                 } else {
-                    val currentStopIndex = remember(state.routeStops, live?.latitude, live?.longitude) {
-                        if (state.routeStops.isEmpty()) return@remember -1
-
-                    val busLat = live?.latitude
-                    val busLon = live?.longitude
-                    if (busLat != null && busLon != null && busLat in 11.0..15.5 && busLon in 75.0..80.0) {
-                        var closestIndex = -1
-                        var minDistanceSq = Double.MAX_VALUE
-                        state.routeStops.forEachIndexed { index, stop ->
-                            val sLat = stop.latitude
-                            val sLon = stop.longitude
-                            if (sLat != null && sLon != null && sLat in 11.0..15.5 && sLon in 75.0..80.0) {
-                                val dLat = sLat - busLat
-                                val dLon = sLon - busLon
-                                val distSq = dLat * dLat + dLon * dLon
-                                if (distSq < minDistanceSq) {
-                                    minDistanceSq = distSq
-                                    closestIndex = index
-                                }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        itemsIndexed(state.routeStops) { index, stop ->
+                            val timelineState = when {
+                                snapshot.targetStopIndex == -1 -> StopTimelineState.UPCOMING
+                                index < snapshot.targetStopIndex -> StopTimelineState.PASSED
+                                index == snapshot.targetStopIndex -> StopTimelineState.CURRENT
+                                else -> StopTimelineState.UPCOMING
                             }
-                        }
-                        if (closestIndex != -1) {
-                            return@remember closestIndex
-                        }
-                    }
-
-                    val firstUpcoming = state.routeStops.indexOfFirst {
-                        it.actualArrivalTime.isNullOrBlank() || it.actualArrivalTime == "N/A"
-                    }
-                    if (firstUpcoming != -1) firstUpcoming else -1
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    itemsIndexed(state.routeStops) { index, stop ->
-                        val isCurrent = currentStopIndex != -1 && index == currentStopIndex
-                        val isPassed = currentStopIndex != -1 && index < currentStopIndex
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(36.dp)
+                            val timeText = formatStopTime(stop)
+                            val stopLat = stop.latitude
+                            val stopLon = stop.longitude
+                            val clickAction: (() -> Unit)? = if (stopLat != null &&
+                                stopLon != null &&
+                                isInBengaluruBounds(stopLat, stopLon)
                             ) {
-                                if (isCurrent) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DirectionsBus,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else if (isPassed) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    )
-                                }
+                                { onStopClick(LatLng(stopLat, stopLon)) }
+                            } else {
+                                null
                             }
 
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stop.stationName.orEmpty(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isPassed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                                    )
-
-                                    if (isCurrent) {
-                                        ShadcnBadge(
-                                            text = "CURRENT BUS LOCATION"
-                                        )
-                                    }
-                                }
-
-                                if (!stop.etaStatus.isNullOrEmpty() && stop.etaStatus != "N/A") {
-                                    Text(
-                                        text = "ETA: ${stop.etaStatus}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                            TimelineStop(
+                                name = stop.stationName.orEmpty().ifBlank { "Stop ${index + 1}" },
+                                state = timelineState,
+                                timeText = timeText,
+                                isFirst = index == 0,
+                                isLast = index == state.routeStops.lastIndex,
+                                onClick = clickAction
+                            )
                         }
-
-                        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PrimaryButton(
+                        text = if (isSavedFeedback) "Saved" else "Save bus",
+                        leadingIcon = if (isSavedFeedback) {
+                            Icons.Default.Check
+                        } else {
+                            Icons.Outlined.BookmarkBorder
+                        },
+                        onClick = onSaveBus,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Recenter",
+                        leadingIcon = Icons.Outlined.Navigation,
+                        onClick = onRecenter
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun RouteOrPlateBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NammaTheme.colors.text
+    ) {
+        Text(
+            text = text,
+            style = NammaTheme.typography.caption.copy(
+                fontWeight = FontWeight.ExtraBold
+            ),
+            color = NammaTheme.colors.ink,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+    }
+}
 
 @Composable
-private fun LiveStatusBadge(
-    isTrackerOff: Boolean,
-    lastDataChangeAtMillis: Long?
+private fun EtaProgressBar(
+    fraction: Float,
+    dashed: Boolean
 ) {
-    val now by produceState(System.currentTimeMillis(), lastDataChangeAtMillis) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(5_000)
+    val clamped = fraction.coerceIn(0f, 1f)
+    val trackColor = NammaTheme.colors.surface2
+    val fillColor = NammaTheme.colors.accent
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+    ) {
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = trackColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = radius
+        )
+
+        val fillWidth = (size.width * clamped).coerceAtLeast(size.height)
+        if (!dashed) {
+            drawRoundRect(
+                color = fillColor,
+                topLeft = Offset.Zero,
+                size = Size(fillWidth, size.height),
+                cornerRadius = radius
+            )
+        } else {
+            val dashWidth = 10.dp.toPx()
+            val gapWidth = 6.dp.toPx()
+            var x = 0f
+            while (x < fillWidth) {
+                val segWidth = (fillWidth - x).coerceAtMost(dashWidth)
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(x, 0f),
+                    size = Size(segWidth, size.height),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+                x += dashWidth + gapWidth
+            }
         }
     }
-    val isStale = !isTrackerOff &&
-        lastDataChangeAtMillis != null &&
-        now - lastDataChangeAtMillis >= 90_000L
+}
 
-    val label = when {
-        isTrackerOff -> "LAST KNOWN"
-        isStale -> "STALE"
-        else -> "LIVE"
-    }
-    val background = MaterialTheme.colorScheme.surfaceVariant
-    val content = when {
-        isTrackerOff -> MaterialTheme.colorScheme.onSurfaceVariant
-        isStale -> Amber600
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val border = when {
-        isTrackerOff -> MaterialTheme.colorScheme.outline
-        isStale -> Amber600
-        else -> MaterialTheme.colorScheme.outline
+private fun buildTrackingSnapshot(
+    state: VehicleTrackingUiState,
+    nowMillis: Long
+): TrackingSnapshot {
+    val live = state.liveLocation
+    val busPos = extractValidLatLng(live?.latitude, live?.longitude)
+    val stops = state.routeStops
+    val stopPositions = stops.mapNotNull { stop ->
+        extractValidLatLng(stop.latitude, stop.longitude)
     }
 
-    ShadcnBadge(
-        text = label,
-        backgroundColor = background,
-        contentColor = content,
-        borderColor = border
+    val routeNo = live?.routeNo?.takeIf { it.isNotBlank() }
+        ?: stops.firstOrNull()?.routeNo?.takeIf { it.isNotBlank() }
+    val plate = live?.vehicleNumber?.takeIf { it.isNotBlank() }
+        ?: state.selectedVehicle?.vehicleRegNo?.takeIf { it.isNotBlank() }
+        ?: state.searchQuery.ifBlank { "BMTC Bus" }
+
+    val targetStopIndex = resolveTargetStopIndex(stops, live, busPos)
+    val targetStop = stops.getOrNull(targetStopIndex)
+
+    val nextStopName = live?.nextStop?.takeIf { it.isNotBlank() }
+        ?: targetStop?.stationName?.takeIf { it.isNotBlank() }
+        ?: "Next stop"
+
+    val destination = stops.firstOrNull()?.destinationStation?.takeIf { it.isNotBlank() }
+        ?: stops.lastOrNull()?.stationName?.takeIf { it.isNotBlank() }
+        ?: nextStopName
+
+    var isEtaEstimated = state.isSimulated
+    val etaFromStatus = targetStop?.etaStatus?.let { raw ->
+        val arrivalMillis = EtaParser.parseEtaToArrivalMillis(raw, nowMillis)
+        arrivalMillis?.let { ((it - nowMillis) / 60_000L).coerceAtLeast(0L) }
+    }
+    val etaMinutes = when {
+        etaFromStatus != null && !state.isSimulated -> etaFromStatus
+        busPos != null && targetStop?.latitude != null && targetStop.longitude != null -> {
+            isEtaEstimated = true
+            val stopPos = LatLng(targetStop.latitude, targetStop.longitude)
+            val estMillis = EtaParser.estimateDurationBetweenStopsMillis(busPos, stopPos)
+            (estMillis / 60_000L).coerceAtLeast(1L)
+        }
+        etaFromStatus != null -> etaFromStatus
+        else -> null
+    }
+
+    val progressFraction = if (stops.size > 1 && targetStopIndex >= 0) {
+        (targetStopIndex.toFloat() / (stops.size - 1).toFloat()).coerceIn(0.08f, 1f)
+    } else {
+        0.5f
+    }
+
+    val travelledGeometry = computeTravelledGeometry(
+        routeWaypoints = state.routeWaypoints,
+        stopPositions = stopPositions,
+        busPos = busPos,
+        targetStopIndex = targetStopIndex
+    )
+
+    val isStale = !state.isSimulated && live != null && (
+        live.lastReceivedDateTimeFlag == 1 ||
+            (state.lastDataChangeAtMillis != null && nowMillis - state.lastDataChangeAtMillis >= 90_000L)
+        )
+
+    val badgeKind = when {
+        state.isSimulated -> BadgeKind.ESTIMATED
+        isStale -> BadgeKind.STALE
+        else -> BadgeKind.LIVE_DOT
+    }
+
+    return TrackingSnapshot(
+        busPosition = busPos,
+        routeNo = routeNo,
+        plate = plate,
+        destination = destination,
+        nextStopName = nextStopName,
+        targetStopIndex = targetStopIndex,
+        etaMinutes = etaMinutes,
+        isEtaEstimated = isEtaEstimated,
+        progressFraction = progressFraction,
+        stopPositions = stopPositions,
+        travelledGeometry = travelledGeometry,
+        badgeKind = badgeKind
     )
 }
 
-@Composable
-private fun FreshnessLabel(
-    lastCheckedAtMillis: Long?,
-    feedTime: String?,
-    refreshError: String?,
-    isSimulated: Boolean,
-    onRetry: () -> Unit
-) {
-    if (lastCheckedAtMillis == null && feedTime.isNullOrBlank() && refreshError == null) return
+private fun resolveTargetStopIndex(
+    stops: List<RouteStopItem>,
+    live: LiveLocationItem?,
+    busPos: LatLng?
+): Int {
+    if (stops.isEmpty()) return -1
 
-    val now by produceState(System.currentTimeMillis(), lastCheckedAtMillis) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(5_000)
+    val liveNext = live?.nextStop?.trim()
+    if (!liveNext.isNullOrEmpty()) {
+        val exactMatch = stops.indexOfFirst {
+            it.stationName?.trim()?.equals(liveNext, ignoreCase = true) == true
         }
+        if (exactMatch != -1) return exactMatch
     }
 
-    val age = lastCheckedAtMillis?.let { (now - it).coerceAtLeast(0L) }
-    val ageLabel = when {
-        age == null -> null
-        age < 10_000L -> "checked just now"
-        age < 60_000L -> "checked ${age / 1_000}s ago"
-        else -> "checked ${age / 60_000}m ago"
-    }
-    val detail = listOfNotNull(
-        feedTime?.takeIf { it.isNotBlank() }?.let { "Feed $it" },
-        ageLabel
-    ).joinToString(" · ")
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (detail.isNotEmpty()) {
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    if (busPos != null) {
+        var closestIndex = -1
+        var minDistSq = Double.MAX_VALUE
+        stops.forEachIndexed { index, stop ->
+            val lat = stop.latitude
+            val lon = stop.longitude
+            if (lat != null && lon != null && isInBengaluruBounds(lat, lon)) {
+                val dLat = lat - busPos.latitude
+                val dLon = lon - busPos.longitude
+                val distSq = dLat * dLat + dLon * dLon
+                if (distSq < minDistSq) {
+                    minDistSq = distSq
+                    closestIndex = index
+                }
+            }
         }
-        if (refreshError != null) {
-            TextButton(
-                onClick = onRetry,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isSimulated) refreshError else "Reconnecting to BMTC · tap to retry",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+        if (closestIndex != -1) {
+            val stop = stops[closestIndex]
+            val passedAlready = !stop.actualArrivalTime.isNullOrBlank() &&
+                !stop.actualArrivalTime.equals("N/A", ignoreCase = true)
+            return if (passedAlready && closestIndex + 1 < stops.size) {
+                closestIndex + 1
+            } else {
+                closestIndex
             }
         }
     }
+
+    val firstUpcoming = stops.indexOfFirst {
+        it.actualArrivalTime.isNullOrBlank() || it.actualArrivalTime.equals("N/A", ignoreCase = true)
+    }
+    return if (firstUpcoming != -1) firstUpcoming else stops.lastIndex
 }
 
-@Composable
-private fun TrackingUnavailableState(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        ShadcnEmptyState(
-            icon = icon,
-            title = title,
-            description = description
-        )
-        ShadcnButton(
-            text = actionLabel,
-            onClick = onAction,
-            leadingIcon = Icons.Default.Refresh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp)
-        )
-        Spacer(modifier = Modifier.height(24.dp))
+private fun computeTravelledGeometry(
+    routeWaypoints: List<LatLng>,
+    stopPositions: List<LatLng>,
+    busPos: LatLng?,
+    targetStopIndex: Int
+): List<LatLng> {
+    if (routeWaypoints.size >= 2 && busPos != null) {
+        var closestIdx = -1
+        var minDistMeters = Double.MAX_VALUE
+        for (i in routeWaypoints.indices) {
+            val d = EtaParser.distanceMeters(busPos, routeWaypoints[i])
+            if (d < minDistMeters) {
+                minDistMeters = d
+                closestIdx = i
+            }
+        }
+        if (closestIdx >= 1 && minDistMeters <= 1_500.0) {
+            val slice = routeWaypoints.subList(0, closestIdx + 1)
+            if (!RouteGeometrySanitizer.hasDiscontinuity(slice)) {
+                return slice
+            }
+        }
+    }
+    if (stopPositions.size >= 2 && targetStopIndex >= 1) {
+        return stopPositions.subList(0, targetStopIndex.coerceAtMost(stopPositions.size))
+    }
+    return emptyList()
+}
+
+private fun buildActiveChipLabel(snapshot: TrackingSnapshot): String {
+    val head = snapshot.routeNo?.takeIf { it.isNotBlank() } ?: snapshot.plate
+    val eta = snapshot.etaMinutes ?: return head
+    val prefix = if (snapshot.isEtaEstimated) "~" else ""
+    return "$head · $prefix$eta min"
+}
+
+private fun formatCheckedAge(lastCheckedAtMillis: Long?, nowMillis: Long): String? {
+    if (lastCheckedAtMillis == null) return null
+    val ageMs = (nowMillis - lastCheckedAtMillis).coerceAtLeast(0L)
+    return when {
+        ageMs < 5_000L -> "Checked just now"
+        ageMs < 60_000L -> "Checked ${(ageMs / 1_000L)}s ago"
+        else -> "Checked ${(ageMs / 60_000L)}m ago"
     }
 }
+
+private fun formatStopTime(stop: RouteStopItem): String? {
+    val actual = stop.actualArrivalTime?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("N/A", ignoreCase = true)
+    }
+    if (actual != null) return trimSecondsIfClock(actual)
+    val eta = stop.etaStatus?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("N/A", ignoreCase = true)
+    }
+    return eta?.let(::trimSecondsIfClock)
+}
+
+private fun trimSecondsIfClock(value: String): String {
+    val parts = value.substringAfter(' ').split(':')
+    return if (parts.size == 3 && parts[0].length == 2 && parts[1].length == 2) {
+        "${parts[0]}:${parts[1]}"
+    } else {
+        value
+    }
+}
+
+private fun extractValidLatLng(lat: Double?, lon: Double?): LatLng? {
+    if (lat == null || lon == null) return null
+    return if (isInBengaluruBounds(lat, lon)) LatLng(lat, lon) else null
+}
+
+private fun isInBengaluruBounds(lat: Double, lon: Double): Boolean =
+    lat in 11.0..15.5 && lon in 75.0..80.0
+
+private fun normalizePlateKey(plate: String): String =
+    plate.trim().replace("-", "").replace(" ", "").uppercase()

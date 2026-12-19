@@ -2,6 +2,6 @@
     <style name="Theme.ComposeEmptyActivity" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowBackground">#0A0A0B</item>
     </style>
 </resources>

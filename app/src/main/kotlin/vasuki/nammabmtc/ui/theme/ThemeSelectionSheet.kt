@@ -8,393 +8,160 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import vasuki.nammabmtc.R
-import vasuki.nammabmtc.ui.components.ShadcnCard
-import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
+import vasuki.nammabmtc.ui.components.CircleIconButton
+import vasuki.nammabmtc.ui.components.NammaBottomSheet
+import vasuki.nammabmtc.ui.components.NammaCard
+import vasuki.nammabmtc.ui.components.SegmentedControl
+import vasuki.nammabmtc.ui.components.ToggleRow
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeSelectionSheet(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
-    useDynamicColor: Boolean,
-    onDynamicColorChange: (Boolean) -> Unit,
     checkUpdates: Boolean = true,
     onCheckUpdatesChange: (Boolean) -> Unit = {},
     onDismissRequest: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
-    val isMonetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+
+    NammaBottomSheet(onDismissRequest = onDismissRequest) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Settings",
+                style = NammaTheme.typography.title,
+                color = NammaTheme.colors.text
+            )
+            CircleIconButton(
+                icon = Icons.Default.Close,
+                contentDescription = "Close",
+                onClick = onDismissRequest
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Text(
+            text = "THEME",
+            style = NammaTheme.typography.overline,
+            color = NammaTheme.colors.muted
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SegmentedControl(
+            options = listOf(ThemeMode.System, ThemeMode.Light, ThemeMode.Dark),
+            selectedOption = themeMode,
+            onOptionSelected = onThemeModeChange,
+            optionLabel = { it.name }
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ToggleRow(
+            label = "Update alerts",
+            subtitle = "Tell me when a new version is out",
+            checked = checkUpdates,
+            onCheckedChange = onCheckUpdatesChange
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        NammaCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = NammaTheme.colors.surface,
+            borderColor = NammaTheme.colors.border,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            onClick = {
+                val upiId = "ramakanthacharya@axl"
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("UPI ID", upiId))
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                    Toast.makeText(context, "UPI ID copied: $upiId", Toast.LENGTH_SHORT).show()
+                }
+                val upiIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("upi://pay?pa=$upiId&pn=Ramakanth&cu=INR")
+                )
+                try {
+                    context.startActivity(upiIntent)
+                } catch (_: Exception) {
+                    if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2) {
+                        Toast.makeText(context, "UPI ID copied: $upiId", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = "Buy me a chai",
+                        style = NammaTheme.typography.body,
+                        color = NammaTheme.colors.text
                     )
                     Text(
-                        text = "Menu",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "Tap to pay via UPI",
+                        style = NammaTheme.typography.caption,
+                        color = NammaTheme.colors.muted
                     )
                 }
-
-                IconButton(
-                    onClick = onDismissRequest,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = "Copy UPI ID",
+                    tint = NammaTheme.colors.accentText,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "Theme Mode",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            ShadcnSegmentedControl(
-                items = listOf("System", "Light", "Dark"),
-                selectedIndex = themeMode.ordinal,
-                onItemSelected = { index ->
-                    onThemeModeChange(ThemeMode.entries[index])
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            ShadcnCard(
-                modifier = Modifier.fillMaxWidth(),
-                backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                onClick = if (isMonetSupported) {
-                    { onDynamicColorChange(!useDynamicColor) }
-                } else null
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ColorLens,
-                            contentDescription = null,
-                            tint = if (isMonetSupported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Dynamic Color (Monet)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (isMonetSupported) {
-                                    "Tone surfaces with wallpaper colors"
-                                } else {
-                                    "Requires Android 12 or newer"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Switch(
-                        checked = useDynamicColor && isMonetSupported,
-                        onCheckedChange = onDynamicColorChange,
-                        enabled = isMonetSupported,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                        )
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Updates",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            ShadcnCard(
-                modifier = Modifier.fillMaxWidth(),
-                backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                onClick = { onCheckUpdatesChange(!checkUpdates) }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Sync,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Check for updates",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Notify when a new version is available",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Switch(
-                        checked = checkUpdates,
-                        onCheckedChange = onCheckUpdatesChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Support Development",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            ShadcnCard(
-                modifier = Modifier.fillMaxWidth(),
-                backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                onClick = {
-                    val upiId = "ramakanthacharya@axl"
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("UPI ID", upiId))
-                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-                        Toast.makeText(context, "UPI ID copied: $upiId", Toast.LENGTH_SHORT).show()
-                    }
-                    val upiIntent = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay?pa=$upiId&pn=Ramakanth&cu=INR"))
-                    try {
-                        context.startActivity(upiIntent)
-                    } catch (_: Exception) {
-                        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2) {
-                            Toast.makeText(context, "UPI ID copied: $upiId", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(width = 30.dp, height = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kofi_background),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kofi_body),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kofi_cutout),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kofi_handle),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kofi_heart),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Buy me a chai",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Tap to pay via UPI",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy UPI ID",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Dev By Ramakanth",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Text(
+            text = "Dev by Ramakanth",
+            style = NammaTheme.typography.caption,
+            color = NammaTheme.colors.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "UI redesigned by shrivatsav-0",
+            style = NammaTheme.typography.caption,
+            color = NammaTheme.colors.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

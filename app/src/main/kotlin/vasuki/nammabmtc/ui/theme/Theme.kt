@@ -1,18 +1,18 @@
 package vasuki.nammabmtc.ui.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -22,52 +22,90 @@ enum class ThemeMode {
     Dark
 }
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Zinc50,
-    onPrimary = Zinc950,
-    primaryContainer = Zinc800,
-    onPrimaryContainer = Zinc50,
-    secondary = Zinc400,
-    onSecondary = Zinc950,
-    secondaryContainer = Zinc900,
-    onSecondaryContainer = Zinc200,
-    background = Zinc950,
-    onBackground = Zinc50,
-    surface = Color(0xFF131316),
-    onSurface = Zinc50,
-    surfaceVariant = Color(0xFF1C1C21),
-    onSurfaceVariant = Zinc400,
-    outline = Zinc800,
-    outlineVariant = Color(0xFF222227),
-    error = Red600,
-    onError = Color.White
-)
+val LocalNammaColors = staticCompositionLocalOf { DarkNammaColors }
+val LocalNammaTypography = staticCompositionLocalOf { DefaultNammaTypography }
 
-private val LightColorScheme = lightColorScheme(
-    primary = Zinc950,
-    onPrimary = Zinc50,
-    primaryContainer = Zinc100,
-    onPrimaryContainer = Zinc900,
-    secondary = Zinc600,
-    onSecondary = Color.White,
-    secondaryContainer = Zinc100,
-    onSecondaryContainer = Zinc800,
-    background = Zinc50,
-    onBackground = Zinc950,
-    surface = Color.White,
-    onSurface = Zinc950,
-    surfaceVariant = Zinc100,
-    onSurfaceVariant = Zinc600,
-    outline = Zinc200,
-    outlineVariant = Zinc300,
-    error = Red600,
-    onError = Color.White
-)
+object NammaTheme {
+    val colors: NammaColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalNammaColors.current
+
+    val typography: NammaTypography
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalNammaTypography.current
+}
+
+private fun NammaColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
+    darkColorScheme(
+        primary = accent,
+        onPrimary = onAccent,
+        primaryContainer = surface2,
+        onPrimaryContainer = text,
+        secondary = muted,
+        onSecondary = ink,
+        secondaryContainer = surface2,
+        onSecondaryContainer = text,
+        tertiary = accentText,
+        onTertiary = ink,
+        background = ink,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = surface2,
+        onSurfaceVariant = muted,
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = ink,
+        surfaceContainerLow = surface,
+        surfaceContainer = surface,
+        surfaceContainerHigh = surface2,
+        surfaceContainerHighest = navActive,
+        outline = border,
+        outlineVariant = borderStrong,
+        error = text,
+        onError = ink,
+        errorContainer = surface2,
+        onErrorContainer = text
+    )
+} else {
+    lightColorScheme(
+        primary = accent,
+        onPrimary = onAccent,
+        primaryContainer = surface2,
+        onPrimaryContainer = text,
+        secondary = muted,
+        onSecondary = ink,
+        secondaryContainer = surface2,
+        onSecondaryContainer = text,
+        tertiary = accentText,
+        onTertiary = ink,
+        background = ink,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = surface2,
+        onSurfaceVariant = muted,
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = ink,
+        surfaceContainerLow = surface,
+        surfaceContainer = surface,
+        surfaceContainerHigh = surface2,
+        surfaceContainerHighest = navActive,
+        outline = border,
+        outlineVariant = borderStrong,
+        error = text,
+        onError = ink,
+        errorContainer = surface2,
+        onErrorContainer = text
+    )
+}
 
 @Composable
 fun NammaBmtcTheme(
-    themeMode: ThemeMode = ThemeMode.System,
-    useDynamicColor: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.Dark,
+    @Suppress("UNUSED_PARAMETER")
+    useDynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -76,33 +114,17 @@ fun NammaBmtcTheme(
         ThemeMode.Dark -> true
     }
 
-    val colorScheme = when {
-        useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            dynamic.copy(
-                surfaceTint = Color.Transparent,
-                outline = if (darkTheme) {
-                    dynamic.outlineVariant.copy(alpha = 0.50f)
-                } else {
-                    dynamic.outlineVariant.copy(alpha = 0.65f)
-                },
-                outlineVariant = if (darkTheme) {
-                    dynamic.outlineVariant.copy(alpha = 0.30f)
-                } else {
-                    dynamic.outlineVariant.copy(alpha = 0.35f)
-                }
-            )
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
+    val nammaColors = if (darkTheme) DarkNammaColors else LightNammaColors
+    val nammaTypography = DefaultNammaTypography
+    val colorScheme = nammaColors.toMaterialColorScheme()
     val view = LocalView.current
 
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
+            @Suppress("DEPRECATION")
             window.statusBarColor = Color.Transparent.toArgb()
+            @Suppress("DEPRECATION")
             window.navigationBarColor = Color.Transparent.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !darkTheme
@@ -110,9 +132,14 @@ fun NammaBmtcTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(
+        LocalNammaColors provides nammaColors,
+        LocalNammaTypography provides nammaTypography
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }
