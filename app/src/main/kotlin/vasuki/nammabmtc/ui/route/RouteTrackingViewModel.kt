@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +29,10 @@ import vasuki.nammabmtc.data.model.PresetSnapshot
 data class RouteTrackingUiState(
     val searchQuery: String = "",
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    val refreshError: String? = null,
+    val lastCheckedAtMillis: Long? = null,
     val matchedRoutes: List<RouteSearchItem> = emptyList(),
     val selectedRoute: RouteSearchItem? = null,
     val routeDetails: RouteDetailsResponse? = null,
@@ -42,7 +46,6 @@ data class RouteTrackingUiState(
     val isOfflineSnapshot: Boolean = false,
     val snapshotCapturedAtMillis: Long? = null
 )
-
 class RouteTrackingViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
@@ -53,7 +56,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(RouteTrackingUiState())
     val uiState: StateFlow<RouteTrackingUiState> = _uiState.asStateFlow()
-
+    private var routeLoadJob: Job? = null
+    private var waypointJob: Job? = null
     init {
         loadRecents()
         viewModelScope.launch {
@@ -93,20 +97,24 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val query = (queryOverride ?: _uiState.value.searchQuery).trim()
         if (query.isEmpty()) return
 
+        routeLoadJob?.cancel()
+        waypointJob?.cancel()
         _uiState.update {
             it.copy(
                 searchQuery = query,
                 isLoading = true,
+                isRefreshing = false,
                 errorMessage = null,
+                refreshError = null,
+                lastCheckedAtMillis = null,
                 selectedRoute = null,
                 routeDetails = null
             )
         }
 
-        viewModelScope.launch {
+        routeLoadJob = viewModelScope.launch {
             if (!isNetworkAvailable()) {
                 val cached = snapshotStore.findRouteSnapshotByRouteNo(query)
-                    ?: snapshotStore.findMatchingRouteSnapshots(query).firstOrNull()
                 if (cached != null) {
                     loadCachedRoute(cached.first, cached.second)
                 } else {
@@ -192,18 +200,22 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             loadRecents()
         }
 
+        routeLoadJob?.cancel()
+        waypointJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedRoute = route,
                 isLoading = true,
-                errorMessage = null
+                isRefreshing = false,
+                errorMessage = null,
+                refreshError = null,
+                lastCheckedAtMillis = null
             )
         }
 
-        viewModelScope.launch {
+        routeLoadJob = viewModelScope.launch {
             if (!isNetworkAvailable()) {
                 val cached = (parentId?.let { snapshotStore.findRouteSnapshot(it) })
-                    ?: snapshotStore.findRouteSnapshotByRouteNo(routeNo)
                     ?: snapshotStore.findMatchingRouteSnapshots(routeNo).firstOrNull()
                 if (cached != null) {
                     loadCachedRoute(cached.first, cached.second)
@@ -240,15 +252,21 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 .onSuccess { response ->
                     val upBuses = response.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
                     val upStops = response.up?.stops.orEmpty()
+                    val now = System.currentTimeMillis()
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            isRefreshing = false,
                             routeDetails = response,
                             selectedDirection = 0,
                             activeBuses = upBuses,
                             stops = upStops,
                             focusPosition = null,
                             selectedBus = null,
+                            isOfflineSnapshot = false,
+                            snapshotCapturedAtMillis = null,
+                            lastCheckedAtMillis = now,
+                            refreshError = null,
                             errorMessage = if (upBuses.isEmpty() && response.down?.activeBuses.isNullOrEmpty()) {
                                 "No active buses are currently reporting live on route ${route.routeNo.orEmpty()}."
                             } else null
@@ -280,6 +298,128 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    fun refreshRoute() {
+        val current = _uiState.value
+        if (current.isRefreshing || current.isLoading || current.routeDetails == null) return
+        val route = current.selectedRoute ?: RouteSearchItem(current.searchQuery, null)
+        val routeNo = route.routeNo?.takeIf { it.isNotBlank() } ?: current.searchQuery.trim()
+        if (routeNo.isBlank() && route.routeParentId == null) return
+
+        _uiState.update {
+            it.copy(
+                isRefreshing = true,
+                refreshError = null
+            )
+        }
+
+        routeLoadJob?.cancel()
+        routeLoadJob = viewModelScope.launch {
+            if (!isNetworkAvailable()) {
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        refreshError = if (it.isOfflineSnapshot) {
+                            "Still offline · showing saved snapshot"
+                        } else {
+                            "You are offline · tap to retry"
+                        }
+                    )
+                }
+                return@launch
+            }
+
+            var resolvedRoute = route
+            var parentId = route.routeParentId
+            if (parentId == null) {
+                val searchResult = repository.searchRoute(routeNo)
+                if (searchResult.isFailure) {
+                    val err = searchResult.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            refreshError = if (it.isOfflineSnapshot) {
+                                "Still offline · showing saved snapshot"
+                            } else {
+                                err?.apiMessageOr("Couldn't refresh · tap to retry") ?: "Couldn't refresh · tap to retry"
+                            }
+                        )
+                    }
+                    return@launch
+                }
+                val matches = searchResult.getOrNull().orEmpty()
+                val exact = matches.firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+                    ?: matches.firstOrNull()
+                parentId = exact?.routeParentId
+                if (exact != null && parentId != null) {
+                    resolvedRoute = exact
+                }
+            }
+
+            if (parentId == null) {
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        refreshError = "Route identifier not found."
+                    )
+                }
+                return@launch
+            }
+
+            repository.getRouteDetails(parentId)
+                .onSuccess { response ->
+                    val direction = _uiState.value.selectedDirection
+                    val dirData = if (direction == 0) response.up else response.down
+                    val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
+                    val stops = dirData?.stops.orEmpty()
+                    val previousSelectedBus = _uiState.value.selectedBus
+                    val updatedSelectedBus = previousSelectedBus?.let { prev ->
+                        buses.firstOrNull { bus ->
+                            (prev.vehicleId != null && bus.vehicleId == prev.vehicleId) ||
+                                (!prev.vehicleNumber.isNullOrBlank() && bus.vehicleNumber == prev.vehicleNumber)
+                        }
+                    }
+                    val updatedFocus = updatedSelectedBus?.let { bus ->
+                        if (bus.centerLat != null && bus.centerLong != null) {
+                            LatLng(bus.centerLat, bus.centerLong)
+                        } else null
+                    }
+                    val now = System.currentTimeMillis()
+                    _uiState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            selectedRoute = resolvedRoute,
+                            routeDetails = response,
+                            activeBuses = buses,
+                            stops = stops,
+                            selectedBus = updatedSelectedBus,
+                            focusPosition = if (updatedSelectedBus != null) updatedFocus else it.focusPosition,
+                            isOfflineSnapshot = false,
+                            snapshotCapturedAtMillis = null,
+                            lastCheckedAtMillis = now,
+                            refreshError = null,
+                            errorMessage = null
+                        )
+                    }
+                    val rId = stops.firstOrNull()?.routeId
+                    if (rId != null && _uiState.value.routeWaypoints.isEmpty()) {
+                        loadWaypoints(rId)
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            refreshError = if (it.isOfflineSnapshot) {
+                                "Still offline · showing saved snapshot"
+                            } else {
+                                error.apiMessageOr("Couldn't refresh · tap to retry")
+                            }
+                        )
+                    }
+                }
+        }
+    }
+
     fun setDirection(direction: Int) {
         val details = _uiState.value.routeDetails ?: return
         val dirData = if (direction == 0) details.up else details.down
@@ -303,7 +443,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     }
 
     private fun loadWaypoints(routeId: Int) {
-        viewModelScope.launch {
+        waypointJob?.cancel()
+        waypointJob = viewModelScope.launch {
             repository.getRouteWaypoints(routeId)
                 .onSuccess { waypoints ->
                     _uiState.update { it.copy(routeWaypoints = waypoints) }
@@ -336,6 +477,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 isLoading = false,
+                isRefreshing = false,
+                selectedRoute = it.selectedRoute ?: RouteSearchItem(cachedRoute.routeNo, cachedRoute.routeParentId),
                 routeDetails = cachedRoute.routeDetails,
                 selectedDirection = 0,
                 activeBuses = upBuses,
@@ -343,13 +486,18 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 routeWaypoints = cachedRoute.waypoints.map { wp -> wp.toLatLng() },
                 isOfflineSnapshot = true,
                 snapshotCapturedAtMillis = presetSnapshot.capturedAtMillis,
+                lastCheckedAtMillis = null,
+                refreshError = null,
                 focusPosition = null,
                 selectedBus = null,
                 errorMessage = null
             )
         }
     }
+
     fun resetSearch() {
+        routeLoadJob?.cancel()
+        waypointJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedRoute = null,
@@ -359,14 +507,16 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 selectedBus = null,
                 focusPosition = null,
                 errorMessage = null,
+                refreshError = null,
+                lastCheckedAtMillis = null,
                 routeWaypoints = emptyList(),
                 isLoading = false,
+                isRefreshing = false,
                 isOfflineSnapshot = false,
                 snapshotCapturedAtMillis = null
             )
         }
     }
-
     private fun isNetworkAvailable(): Boolean {
         val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val net = cm.activeNetwork ?: return false

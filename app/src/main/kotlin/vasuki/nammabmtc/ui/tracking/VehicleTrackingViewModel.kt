@@ -45,6 +45,7 @@ import kotlin.random.Random
 data class VehicleTrackingUiState(
     val searchQuery: String = "",
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val searchFailed: Boolean = false,
     val searchResults: List<VehicleItem> = emptyList(),
@@ -88,7 +89,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     private var searchGeneration = 0
     private var lastFeedKey: String? = null
     private var simulationJob: Job? = null
-
+    private var manualCheckJob: Job? = null
     init {
         loadRecents()
         viewModelScope.launch { VehicleFleetCache.prefetch() }
@@ -245,17 +246,100 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     fun refreshNow() {
-        val request = trackingRequest.value
-        if (request == null) {
-            _uiState.value.selectedVehicle?.let { trackVehicle(it) }
+        val current = _uiState.value
+        if (current.isRefreshing) return
+        if (current.isSimulated) {
+            refreshFromSimulation()
             return
         }
-        trackingRequest.value = request.copy(nonce = System.nanoTime())
+        val request = trackingRequest.value
+        if (request == null) {
+            current.selectedVehicle?.let { trackVehicle(it) }
+            return
+        }
         _uiState.update {
             it.copy(
+                isRefreshing = true,
                 refreshError = null,
                 isLoading = it.liveLocation == null
             )
+        }
+        trackingRequest.value = request.copy(nonce = System.nanoTime())
+    }
+
+    private fun refreshFromSimulation() {
+        val vehicle = _uiState.value.selectedVehicle ?: return
+        manualCheckJob?.cancel()
+        _uiState.update { it.copy(isRefreshing = true, refreshError = null) }
+
+        manualCheckJob = viewModelScope.launch {
+            val regNo = vehicle.vehicleRegNo.orEmpty()
+            var resolvedId = vehicle.vehicleId?.takeIf { it > 0 }
+            if (resolvedId == null && regNo.isNotBlank()) {
+                resolvedId = VehicleFleetCache.find(regNo)?.firstOrNull()?.vehicleId
+                    ?: repository.searchVehicle(regNo).getOrNull()?.firstOrNull()?.vehicleId
+            }
+            if (resolvedId == null) {
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        refreshError = "Still offline · showing estimated position"
+                    )
+                }
+                return@launch
+            }
+
+            val result = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+                repository.getVehicleTripDetails(resolvedId)
+            }
+            val response = result?.getOrNull()
+            val live = response?.liveLocation?.firstOrNull()
+            if (live != null && response != null) {
+                simulationJob?.cancel()
+                simulationJob = null
+                val stops = response.routeDetails.orEmpty()
+                val lat = live.latitude
+                val lon = live.longitude
+                val position = if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                    LatLng(lat, lon)
+                } else {
+                    null
+                }
+                val now = System.currentTimeMillis()
+                lastFeedKey = "${live.lastRefreshOn}|${live.latitude}|${live.longitude}|${live.nextStop}"
+                val resolvedVehicle = if (vehicle.vehicleId == resolvedId) {
+                    vehicle
+                } else {
+                    vehicle.copy(vehicleId = resolvedId)
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isSimulated = false,
+                        snapshotTimeMillis = null,
+                        selectedVehicle = resolvedVehicle,
+                        liveLocation = live,
+                        routeStops = if (stops.isNotEmpty()) stops else it.routeStops,
+                        focusPosition = position,
+                        refreshError = null,
+                        lastCheckedAtMillis = now,
+                        lastDataChangeAtMillis = now
+                    )
+                }
+                val routeId = stops.firstOrNull()?.routeId
+                if (routeId != null && _uiState.value.routeWaypoints.isEmpty() && waypointAttemptRouteId != routeId) {
+                    fetchWaypoints(resolvedId, routeId)
+                }
+                trackingRequest.value = TrackRequest(resolvedId, System.nanoTime())
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        refreshError = "Still offline · showing estimated position"
+                    )
+                }
+            }
         }
     }
 
@@ -270,6 +354,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     private fun clearTrackingState() {
+        manualCheckJob?.cancel()
+        manualCheckJob = null
         simulationJob?.cancel()
         simulationJob = null
         searchJob?.cancel()
@@ -291,6 +377,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 lastCheckedAtMillis = null,
                 lastDataChangeAtMillis = null,
                 isLoading = false,
+                isRefreshing = false,
                 isSimulated = false,
                 snapshotTimeMillis = null
             )
@@ -304,6 +391,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
         while (currentCoroutineContext().isActive) {
             if (!trackingEnabled.value || trackingRequest.value?.vehicleId != vehicleId) {
+                _uiState.update { it.copy(isRefreshing = false) }
                 return@flow
             }
 
@@ -315,6 +403,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
             )
 
             if (!trackingEnabled.value || trackingRequest.value?.vehicleId != vehicleId) {
+                _uiState.update { it.copy(isRefreshing = false) }
                 return@flow
             }
 
@@ -364,6 +453,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            isRefreshing = false,
                             liveLocation = live,
                             routeStops = if (stops == it.routeStops) it.routeStops else stops,
                             focusPosition = position,
@@ -396,6 +486,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            isRefreshing = false,
                             refreshError = error.apiMessageOr("Live updates paused. Retrying…")
                         )
                     }
@@ -451,6 +542,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 isLoading = false,
+                isRefreshing = false,
                 errorMessage = null,
                 searchFailed = false,
                 selectedVehicle = vehicle,
@@ -514,10 +606,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     fun retryLive() {
-        simulationJob?.cancel()
-        simulationJob = null
-        _uiState.update { it.copy(isSimulated = false, snapshotTimeMillis = null) }
-        _uiState.value.selectedVehicle?.let { trackVehicle(it) }
+        refreshNow()
     }
 
     private fun errorBackoffMs(streak: Int): Long {

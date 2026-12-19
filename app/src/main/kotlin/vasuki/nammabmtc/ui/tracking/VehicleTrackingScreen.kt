@@ -69,6 +69,7 @@ import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 import vasuki.nammabmtc.ui.components.ShadcnInput
 import vasuki.nammabmtc.ui.components.ShadcnLoading
+import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
@@ -428,8 +429,9 @@ fun VehicleTrackingScreen(
                                         }
                                     }
                                     ShadcnButton(
-                                        text = "Retry Live",
-                                        onClick = viewModel::retryLive,
+                                        text = if (state.isRefreshing) "Checking..." else "Retry Live",
+                                        onClick = viewModel::refreshNow,
+                                        enabled = !state.isRefreshing,
                                         variant = ShadcnButtonVariant.OUTLINE
                                     )
                                 }
@@ -472,12 +474,27 @@ fun VehicleTrackingScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        FreshnessLabel(
-                            lastCheckedAtMillis = state.lastCheckedAtMillis,
-                            feedTime = live?.lastRefreshOn,
-                            refreshError = state.refreshError,
-                            onRetry = viewModel::refreshNow
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                FreshnessLabel(
+                                    lastCheckedAtMillis = state.lastCheckedAtMillis,
+                                    feedTime = live?.lastRefreshOn,
+                                    refreshError = state.refreshError,
+                                    isSimulated = state.isSimulated,
+                                    onRetry = viewModel::refreshNow
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ShadcnRefreshIconButton(
+                                isRefreshing = state.isRefreshing,
+                                onClick = viewModel::refreshNow,
+                                contentDescription = "Refresh vehicle location"
+                            )
+                        }
                     }
                 }
 
@@ -763,6 +780,7 @@ private fun FreshnessLabel(
     lastCheckedAtMillis: Long?,
     feedTime: String?,
     refreshError: String?,
+    isSimulated: Boolean,
     onRetry: () -> Unit
 ) {
     if (lastCheckedAtMillis == null && feedTime.isNullOrBlank() && refreshError == null) return
@@ -808,7 +826,7 @@ private fun FreshnessLabel(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Reconnecting to BMTC · tap to retry",
+                    text = if (isSimulated) refreshError else "Reconnecting to BMTC · tap to retry",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )
