@@ -152,7 +152,7 @@ object DeadReckoningEngine {
             waypoints.subList(endIndex, startIndex + 1).reversed()
         }
 
-        if (subList.size < 2) {
+        if (subList.size < 2 || RouteGeometrySanitizer.hasDiscontinuity(subList)) {
             val lat = from.latitude + fraction * (to.latitude - from.latitude)
             val lon = from.longitude + fraction * (to.longitude - from.longitude)
             val heading = computeBearing(from, to)

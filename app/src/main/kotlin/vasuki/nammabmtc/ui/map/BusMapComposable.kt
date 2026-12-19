@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
+import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 import vasuki.nammabmtc.ui.components.ShadcnLoading
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
@@ -250,8 +252,9 @@ fun BusMapView(
                     loadingBackgroundColor = surfaceArgb
                     loadingLineColor = android.graphics.Color.TRANSPARENT
                 }
-                val geometry = if (routeGeometry.size >= 2) routeGeometry else stopPositions
-                syncRoute(map, overlayState, geometry)
+                val isFallbackGeometry = routeGeometry.size < 2
+                val geometry = if (!isFallbackGeometry) routeGeometry else stopPositions
+                syncRoute(map, overlayState, geometry, isFallbackGeometry)
                 syncStops(map, overlayState, stopPositions, context)
                 syncBuses(map, overlayState, busMarkers, trackingKey, context, onMarkerClick)
                 reorderOverlays(map, overlayState)
@@ -277,8 +280,9 @@ fun BusMapView(
 }
 
 private class MapOverlayState {
-    var polyline: Polyline? = null
+    var polylines: List<Polyline> = emptyList()
     var polylinePoints: List<LatLng>? = null
+    var polylineIsFallback: Boolean = false
     var stopMarkers: List<Marker> = emptyList()
     var stopPoints: List<LatLng>? = null
     val busOverlays = LinkedHashMap<String, BusOverlayState>()
@@ -297,29 +301,46 @@ private class BusOverlayState(
 private fun syncRoute(
     map: MapView,
     state: MapOverlayState,
-    points: List<LatLng>
+    points: List<LatLng>,
+    isFallback: Boolean
 ) {
     val valid = points.filter { isInBengaluru(it) }
-    if (state.polylinePoints == valid) return
+    if (state.polylinePoints == valid && state.polylineIsFallback == isFallback) return
 
-    state.polyline?.let { map.overlays.remove(it) }
-    state.polyline = null
+    state.polylines.forEach { map.overlays.remove(it) }
+    state.polylines = emptyList()
     state.polylinePoints = valid
+    state.polylineIsFallback = isFallback
 
     if (valid.size < 2) return
 
-    val polyline = Polyline(map).apply {
-        setPoints(valid.map { GeoPoint(it.latitude, it.longitude) })
-        outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
-        outlinePaint.strokeWidth = 9f
-        outlinePaint.strokeCap = Paint.Cap.ROUND
-        outlinePaint.strokeJoin = Paint.Join.ROUND
-        outlinePaint.isAntiAlias = true
-        infoWindow = null
-        setOnClickListener { _, _, _ -> true }
+    val segments = if (isFallback) {
+        listOf(valid)
+    } else {
+        RouteGeometrySanitizer.sanitizeSegments(valid)
     }
-    map.overlays.add(polyline)
-    state.polyline = polyline
+
+    val created = segments.mapNotNull { segment ->
+        if (segment.size < 2) return@mapNotNull null
+        Polyline(map).apply {
+            setPoints(segment.map { GeoPoint(it.latitude, it.longitude) })
+            if (isFallback) {
+                outlinePaint.color = android.graphics.Color.argb(145, 37, 99, 235)
+                outlinePaint.strokeWidth = 6f
+                outlinePaint.pathEffect = DashPathEffect(floatArrayOf(18f, 14f), 0f)
+            } else {
+                outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
+                outlinePaint.strokeWidth = 9f
+            }
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+            outlinePaint.isAntiAlias = true
+            infoWindow = null
+            setOnClickListener { _, _, _ -> true }
+            map.overlays.add(this)
+        }
+    }
+    state.polylines = created
 }
 
 private fun syncStops(
@@ -482,11 +503,10 @@ private fun cancelAnimation(overlay: BusOverlayState) {
 }
 
 private fun reorderOverlays(map: MapView, state: MapOverlayState) {
-    val desired = ArrayList<Overlay>(state.busOverlays.size + state.stopMarkers.size + 1)
-    state.polyline?.let { desired.add(it) }
+    val desired = ArrayList<Overlay>(state.polylines.size + state.stopMarkers.size + state.busOverlays.size)
+    desired.addAll(state.polylines)
     desired.addAll(state.stopMarkers)
     state.busOverlays.values.forEach { desired.add(it.marker) }
-
     if (map.overlays.size == desired.size &&
         map.overlays.indices.all { map.overlays[it] === desired[it] }
     ) {

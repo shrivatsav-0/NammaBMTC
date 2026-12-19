@@ -25,7 +25,7 @@ import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.model.CachedRouteSnapshot
 import vasuki.nammabmtc.data.model.PresetSnapshot
-
+import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 data class RouteTrackingUiState(
     val searchQuery: String = "",
     val isLoading: Boolean = false,
@@ -209,7 +209,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 isRefreshing = false,
                 errorMessage = null,
                 refreshError = null,
-                lastCheckedAtMillis = null
+                lastCheckedAtMillis = null,
+                routeWaypoints = emptyList()
             )
         }
 
@@ -430,6 +431,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 selectedDirection = direction,
                 activeBuses = buses,
                 stops = stops,
+                routeWaypoints = emptyList(),
                 focusPosition = null,
                 selectedBus = null
             )
@@ -437,8 +439,6 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val rId = stops.firstOrNull()?.routeId
         if (rId != null) {
             loadWaypoints(rId)
-        } else {
-            _uiState.update { it.copy(routeWaypoints = emptyList()) }
         }
     }
 
@@ -483,7 +483,9 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 selectedDirection = 0,
                 activeBuses = upBuses,
                 stops = upStops,
-                routeWaypoints = cachedRoute.waypoints.map { wp -> wp.toLatLng() },
+                routeWaypoints = RouteGeometrySanitizer.sanitizeWaypoints(
+                    cachedRoute.waypoints.map { wp -> wp.toLatLng() }
+                ),
                 isOfflineSnapshot = true,
                 snapshotCapturedAtMillis = presetSnapshot.capturedAtMillis,
                 lastCheckedAtMillis = null,

@@ -16,6 +16,7 @@ import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
+import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 import java.util.Locale
 import kotlin.random.Random
 
@@ -28,16 +29,17 @@ class BmtcRepository(
         val cached = waypointsCache.get(routeId)
         if (cached != null) return@apiResult cached
 
-        val response = api.getRouteWaypoints(mapOf("routeid" to routeId, "lan" to "en"))
-        if (response.responseCode != null && response.responseCode != 200) {
-            throw BmtcApiException("Route map is unavailable right now.")
-        }
-        val points = response.data.orEmpty().mapNotNull { item ->
-            val lat = item.latitude?.toDoubleOrNull()
-            val lon = item.longitude?.toDoubleOrNull()
-            if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                LatLng(lat, lon)
-            } else null
+        val points = retryEmpty(1, 350L) {
+            val response = api.getRouteWaypoints(mapOf("routeid" to routeId, "lan" to "en"))
+            if (response.responseCode != null && response.responseCode != 200) {
+                throw BmtcApiException("Route map is unavailable right now.")
+            }
+            val rawPoints = response.data.orEmpty().mapNotNull { item ->
+                val lat = item.latitude?.toDoubleOrNull()
+                val lon = item.longitude?.toDoubleOrNull()
+                if (lat != null && lon != null) LatLng(lat, lon) else null
+            }
+            RouteGeometrySanitizer.sanitizeWaypoints(rawPoints)
         }
         if (points.isNotEmpty()) {
             waypointsCache.put(routeId, points)

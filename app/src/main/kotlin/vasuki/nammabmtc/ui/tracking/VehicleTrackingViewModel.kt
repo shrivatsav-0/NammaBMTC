@@ -28,6 +28,7 @@ import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.model.CachedVehicleSnapshot
 import vasuki.nammabmtc.data.model.PresetSnapshot
 import vasuki.nammabmtc.domain.DeadReckoningEngine
+import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -537,8 +538,9 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
             vehicleRegNo = vehicleSnapshot.regNo
         )
         val stops = vehicleSnapshot.tripDetails.routeDetails.orEmpty()
-        val waypoints = vehicleSnapshot.waypoints.map { it.toLatLng() }
-
+        val waypoints = RouteGeometrySanitizer.sanitizeWaypoints(
+            vehicleSnapshot.waypoints.map { it.toLatLng() }
+        )
         _uiState.update {
             it.copy(
                 isLoading = false,
