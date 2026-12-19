@@ -117,6 +117,7 @@ fun BusMapView(
     trackingKey: Int? = null,
     recenterSignal: Int = 0,
     isEstimated: Boolean = false,
+    allowStopFallbackLine: Boolean = true,
     showAttribution: Boolean = true,
     attributionBottomPadding: Dp = 12.dp,
     onMarkerClick: (MapMarkerData) -> Unit = {},
@@ -277,14 +278,23 @@ fun BusMapView(
                         ?.target
             }
             if (target != null) {
+                val targetZoom = if (focusPosition == null && userPosition != null && target == userPosition) {
+                    15.2
+                } else {
+                    mapView.zoomLevelDouble.coerceAtLeast(14.5)
+                }
                 mapView.controller.animateTo(
                     GeoPoint(target.latitude, target.longitude),
-                    mapView.zoomLevelDouble.coerceAtLeast(14.5),
+                    targetZoom,
                     600L
                 )
             } else {
                 val fitPoints = if (routeGeometry.size >= 2) routeGeometry else stopPositions
-                zoomToFitPoints(mapView, fitPoints)
+                if (fitPoints.size >= 2) {
+                    zoomToFitPoints(mapView, fitPoints)
+                } else {
+                    mapView.controller.animateTo(GeoPoint(12.9716, 77.5946), 13.8, 600L)
+                }
             }
         }
     }
@@ -316,8 +326,12 @@ fun BusMapView(
                     }
                 }
 
-                val isFallbackGeometry = routeGeometry.size < 2
-                val geometry = if (!isFallbackGeometry) routeGeometry else stopPositions
+                val isFallbackGeometry = allowStopFallbackLine && routeGeometry.size < 2
+                val geometry = when {
+                    routeGeometry.size >= 2 -> routeGeometry
+                    allowStopFallbackLine -> stopPositions
+                    else -> emptyList()
+                }
                 syncRoute(
                     map = map,
                     state = overlayState,

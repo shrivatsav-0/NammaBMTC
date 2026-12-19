@@ -1,6 +1,15 @@
 package vasuki.nammabmtc.ui.tracking
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -60,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -69,8 +79,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
+import vasuki.nammabmtc.AppContainer
 import vasuki.nammabmtc.data.model.LiveLocationItem
 import vasuki.nammabmtc.data.model.RouteStopItem
+import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.repository.RecentRouteItem
 import vasuki.nammabmtc.data.util.EtaParser
@@ -114,6 +126,10 @@ private data class TrackingSnapshot(
     val targetStopIndex: Int,
     val etaMinutes: Long?,
     val isEtaEstimated: Boolean,
+    val userNearestStopIndex: Int,
+    val userNearestStopName: String?,
+    val userStopDistanceMeters: Double?,
+    val userStopPassed: Boolean,
     val progressFraction: Float,
     val stopPositions: List<LatLng>,
     val travelledGeometry: List<LatLng>,
@@ -141,14 +157,30 @@ fun VehicleTrackingScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val pinnedVehicles by viewModel.pinnedVehicles.collectAsState()
+    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
     var showDetail by remember { mutableStateOf(false) }
     var showStopsOnMap by remember { mutableStateOf(true) }
+    var showNearbyStops by remember { mutableStateOf(false) }
+    var nearbyStops by remember { mutableStateOf<List<StopSearchItem>>(emptyList()) }
+    var selectedNearbyStopName by remember { mutableStateOf<String?>(null) }
+    var userPosition by remember { mutableStateOf<LatLng?>(readLastKnownBengaluruLocation(context)) }
+    var crtsUserStopEtaMinutes by remember { mutableStateOf<Long?>(null) }
     var recenterSignal by remember { mutableIntStateOf(0) }
     var selectedStopPosition by remember { mutableStateOf<LatLng?>(null) }
     var isSavedFeedback by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it }
+        if (granted) {
+            userPosition = readLastKnownBengaluruLocation(context)
+        }
+        recenterSignal++
+    }
 
     val live = state.liveLocation
     val hasTrackedData = state.selectedVehicle != null &&
@@ -180,7 +212,29 @@ fun VehicleTrackingScreen(
 
     LifecycleResumeEffect(Unit) {
         viewModel.setTrackingActive(true)
+        if (hasLocationPermission(context)) {
+            userPosition = readLastKnownBengaluruLocation(context)
+        }
         onPauseOrDispose { viewModel.setTrackingActive(false) }
+    }
+
+    LaunchedEffect(showNearbyStops, hasTrackedData, userPosition) {
+        if (!hasTrackedData && showNearbyStops) {
+            val anchor = userPosition ?: LatLng(12.9716, 77.5946)
+            AppContainer.get(context).bmtcRepository
+                .getNearbyStops(anchor.latitude, anchor.longitude)
+                .onSuccess { stops ->
+                    nearbyStops = stops
+                    if (stops.isEmpty()) {
+                        Toast.makeText(context, "No nearby stops found", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .onFailure {
+                    Toast.makeText(context, "Unable to load nearby stops", Toast.LENGTH_SHORT).show()
+                }
+        } else if (!showNearbyStops) {
+            selectedNearbyStopName = null
+        }
     }
 
     BackHandler(enabled = showDetail) {
@@ -206,8 +260,45 @@ fun VehicleTrackingScreen(
         }
     }
 
-    val trackingSnapshot = remember(state, nowMillis) {
-        buildTrackingSnapshot(state = state, nowMillis = nowMillis)
+    val baseSnapshot = remember(state, nowMillis, userPosition) {
+        buildTrackingSnapshot(
+            state = state,
+            nowMillis = nowMillis,
+            userPosition = userPosition,
+            crtsUserStopEtaMinutes = null
+        )
+    }
+
+    val userStopForCrts = baseSnapshot.userNearestStopIndex.takeIf { it >= 0 }
+        ?.let { state.routeStops.getOrNull(it) }
+    val userStopStationId = userStopForCrts?.stationId
+    val userStopRouteId = userStopForCrts?.routeId
+    val trackedPlate = baseSnapshot.plate
+
+    LaunchedEffect(
+        hasTrackedData,
+        state.isSimulated,
+        userStopStationId,
+        userStopRouteId,
+        trackedPlate,
+        state.lastCheckedAtMillis
+    ) {
+        if (!hasTrackedData || state.isSimulated || userStopStationId == null || userStopRouteId == null) {
+            crtsUserStopEtaMinutes = null
+            return@LaunchedEffect
+        }
+        AppContainer.get(context).bmtcRepository
+            .getStopBusEtaMinutes(userStopStationId, userStopRouteId, trackedPlate)
+            .onSuccess { eta -> crtsUserStopEtaMinutes = eta }
+    }
+
+    val trackingSnapshot = remember(state, nowMillis, userPosition, crtsUserStopEtaMinutes) {
+        buildTrackingSnapshot(
+            state = state,
+            nowMillis = nowMillis,
+            userPosition = userPosition,
+            crtsUserStopEtaMinutes = crtsUserStopEtaMinutes
+        )
     }
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -218,6 +309,10 @@ fun VehicleTrackingScreen(
                 query = state.searchQuery,
                 isSearchFailed = state.searchFailed,
                 errorMessage = state.errorMessage.orEmpty(),
+                onBack = {
+                    showDetail = false
+                    viewModel.resetSearch()
+                },
                 onQueryChange = viewModel::updateSearchQuery,
                 onSearch = {
                     keyboardController?.hide()
@@ -241,6 +336,10 @@ fun VehicleTrackingScreen(
             VehiclePickerContent(
                 query = state.searchQuery,
                 results = state.searchResults,
+                onBack = {
+                    showDetail = false
+                    viewModel.resetSearch()
+                },
                 onOpenSearch = onOpenSearch,
                 onOpenSettings = onOpenSettings,
                 onSelectVehicle = { vehicle -> viewModel.trackVehicle(vehicle) },
@@ -253,6 +352,7 @@ fun VehicleTrackingScreen(
                 state = state,
                 snapshot = trackingSnapshot,
                 showStopsOnMap = showStopsOnMap,
+                userPosition = userPosition,
                 selectedStopPosition = selectedStopPosition,
                 recenterSignal = recenterSignal,
                 isSavedFeedback = isSavedFeedback,
@@ -302,10 +402,12 @@ fun VehicleTrackingScreen(
                 }
             }
 
-            val visibleStops = if (hasTrackedData && showStopsOnMap) {
-                trackingSnapshot.stopPositions
-            } else {
-                emptyList()
+            val visibleStops = when {
+                hasTrackedData && showStopsOnMap -> trackingSnapshot.stopPositions
+                !hasTrackedData && showNearbyStops -> nearbyStops.mapNotNull { stop ->
+                    extractValidLatLng(stop.centerLat, stop.centerLon)
+                }
+                else -> emptyList()
             }
 
             val visibleRoute = if (hasTrackedData) state.routeWaypoints else emptyList()
@@ -328,11 +430,21 @@ fun VehicleTrackingScreen(
                     routeGeometry = visibleRoute,
                     travelledGeometry = visibleTravelled,
                     focusPosition = state.focusPosition ?: trackingSnapshot.busPosition,
+                    userPosition = userPosition,
                     trackingKey = trackingKey,
                     recenterSignal = recenterSignal,
                     isEstimated = state.isSimulated,
+                    allowStopFallbackLine = hasTrackedData,
                     showAttribution = true,
-                    attributionBottomPadding = navBottomInset + 8.dp
+                    attributionBottomPadding = navBottomInset + 8.dp,
+                    onStopClick = { index, _ ->
+                        if (!hasTrackedData && showNearbyStops) {
+                            val tapped = nearbyStops.getOrNull(index)?.routeName
+                            if (!tapped.isNullOrBlank()) {
+                                selectedNearbyStopName = tapped
+                            }
+                        }
+                    }
                 )
 
                 Column(
@@ -342,13 +454,39 @@ fun VehicleTrackingScreen(
                         .statusBarsPadding()
                         .padding(top = 12.dp)
                 ) {
-                    PillSearchField(
-                        query = "",
-                        placeholder = "Bus or route number",
-                        onClick = onOpenSearch,
-                        onSettingsClick = onOpenSettings,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
+                    if (hasTrackedData || isLocating) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircleIconButton(
+                                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Back to home",
+                                onClick = {
+                                    showDetail = false
+                                    viewModel.resetSearch()
+                                }
+                            )
+                            PillSearchField(
+                                query = "",
+                                placeholder = "Bus or route number",
+                                onClick = onOpenSearch,
+                                onSettingsClick = onOpenSettings,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        PillSearchField(
+                            query = "",
+                            placeholder = "Bus or route number",
+                            onClick = onOpenSearch,
+                            onSettingsClick = onOpenSettings,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
 
                     if ((hasTrackedData || isLocating) && (state.isSimulated || state.refreshError != null)) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -406,21 +544,42 @@ fun VehicleTrackingScreen(
                                 CircleIconButton(
                                     icon = Icons.Outlined.Navigation,
                                     contentDescription = "Recenter map",
-                                    onClick = { recenterSignal++ }
+                                    onClick = {
+                                        if (hasTrackedData) {
+                                            recenterSignal++
+                                        } else if (hasLocationPermission(context)) {
+                                            userPosition = readLastKnownBengaluruLocation(context)
+                                            recenterSignal++
+                                        } else {
+                                            locationPermissionLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                                )
+                                            )
+                                        }
+                                    }
                                 )
+                                val layersActive = if (hasTrackedData) showStopsOnMap else showNearbyStops
                                 CircleIconButton(
                                     icon = Icons.Outlined.Layers,
-                                    contentDescription = if (showStopsOnMap) {
-                                        "Hide stop markers"
+                                    contentDescription = if (hasTrackedData) {
+                                        if (showStopsOnMap) "Hide stop markers" else "Show stop markers"
                                     } else {
-                                        "Show stop markers"
+                                        if (showNearbyStops) "Hide nearby stops" else "Show nearby stops"
                                     },
-                                    iconTint = if (showStopsOnMap && hasTrackedData) {
+                                    iconTint = if (layersActive) {
                                         NammaTheme.colors.accentText
                                     } else {
                                         NammaTheme.colors.text
                                     },
-                                    onClick = { showStopsOnMap = !showStopsOnMap }
+                                    onClick = {
+                                        if (hasTrackedData) {
+                                            showStopsOnMap = !showStopsOnMap
+                                        } else {
+                                            showNearbyStops = !showNearbyStops
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -456,6 +615,7 @@ fun VehicleTrackingScreen(
                                 pinnedVehicles = pinnedVehicles,
                                 recentVehicles = state.recentSearches,
                                 recentRoutes = recentRoutes,
+                                selectedNearbyStopName = selectedNearbyStopName,
                                 onOpenSearch = onOpenSearch,
                                 onTrackTarget = onTrackLastSearched
                             )
@@ -607,6 +767,30 @@ private fun LiveEtaFloatingCard(
             }
         }
 
+        val nearestStopTargetText = when {
+            snapshot.userNearestStopName != null && !snapshot.userStopPassed -> {
+                val distSuffix = snapshot.userStopDistanceMeters?.let { d ->
+                    if (d < 1000.0) " · ${d.toInt()} m away"
+                    else String.format(java.util.Locale.US, " · %.1f km away", d / 1000.0)
+                }.orEmpty()
+                "To ${snapshot.userNearestStopName}$distSuffix"
+            }
+            snapshot.userNearestStopName != null && snapshot.userStopPassed -> {
+                "Passed ${snapshot.userNearestStopName} · next ${snapshot.nextStopName}"
+            }
+            else -> null
+        }
+        if (nearestStopTargetText != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = nearestStopTargetText,
+                style = NammaTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
+                color = NammaTheme.colors.accentText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
         EtaProgressBar(
@@ -626,13 +810,18 @@ private fun LiveEtaFloatingCard(
             )
         } else {
             val checkedLabel = formatCheckedAge(lastCheckedAtMillis, nowMillis)
+            val busLocationText = if (snapshot.userNearestStopName != null && !snapshot.userStopPassed) {
+                "${snapshot.plate} · near ${snapshot.nextStopName}"
+            } else {
+                "${snapshot.plate} · ${snapshot.nextStopName}"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${snapshot.plate} · ${snapshot.nextStopName}",
+                    text = busLocationText,
                     style = NammaTheme.typography.caption,
                     color = NammaTheme.colors.muted,
                     maxLines = 1,
@@ -709,6 +898,7 @@ private fun HomePromptCard(
     pinnedVehicles: List<String>,
     recentVehicles: List<String>,
     recentRoutes: List<RecentRouteItem>,
+    selectedNearbyStopName: String? = null,
     onOpenSearch: () -> Unit,
     onTrackTarget: (LastSearchedTarget) -> Unit
 ) {
@@ -721,13 +911,17 @@ private fun HomePromptCard(
 
     FloatingCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Search a bus or route",
+            text = selectedNearbyStopName ?: "Search a bus or route",
             style = NammaTheme.typography.title,
-            color = NammaTheme.colors.text
+            color = NammaTheme.colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = if (primaryTarget != null) {
+            text = if (selectedNearbyStopName != null) {
+                "Nearby BMTC stop · tap Search to view routes from here."
+            } else if (primaryTarget != null) {
                 "Pick a saved route or bus above, or search by plate, route, or stop."
             } else {
                 "Enter a bus plate like KA-57-F-1234 or a route like 266-T."
@@ -769,6 +963,7 @@ private fun VehicleNotFoundContent(
     query: String,
     isSearchFailed: Boolean,
     errorMessage: String,
+    onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onClear: () -> Unit,
@@ -782,16 +977,28 @@ private fun VehicleNotFoundContent(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        PillSearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            onClear = onClear,
-            onSearch = onSearch,
-            leadingIconTint = NammaTheme.colors.accentText,
+        Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        )
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircleIconButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Back to home",
+                onClick = onBack
+            )
+            PillSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onClear = onClear,
+                onSearch = onSearch,
+                leadingIconTint = NammaTheme.colors.accentText,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         EmptyState(
             icon = Icons.Default.WarningAmber,
@@ -811,6 +1018,7 @@ private fun VehicleNotFoundContent(
 private fun VehiclePickerContent(
     query: String,
     results: List<VehicleItem>,
+    onBack: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectVehicle: (VehicleItem) -> Unit,
@@ -822,13 +1030,26 @@ private fun VehiclePickerContent(
             .background(NammaTheme.colors.ink)
             .statusBarsPadding()
     ) {
-        PillSearchField(
-            query = query,
-            placeholder = "Bus or route number",
-            onClick = onOpenSearch,
-            onSettingsClick = onOpenSettings,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircleIconButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Back to home",
+                onClick = onBack
+            )
+            PillSearchField(
+                query = query,
+                placeholder = "Bus or route number",
+                onClick = onOpenSearch,
+                onSettingsClick = onOpenSettings,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Text(
             text = "MATCHING BUSES (${results.size})",
@@ -899,6 +1120,7 @@ private fun BusDetailContent(
     state: VehicleTrackingUiState,
     snapshot: TrackingSnapshot,
     showStopsOnMap: Boolean,
+    userPosition: LatLng?,
     selectedStopPosition: LatLng?,
     recenterSignal: Int,
     isSavedFeedback: Boolean,
@@ -954,6 +1176,7 @@ private fun BusDetailContent(
                 routeGeometry = state.routeWaypoints,
                 travelledGeometry = snapshot.travelledGeometry,
                 focusPosition = selectedStopPosition ?: state.focusPosition ?: snapshot.busPosition,
+                userPosition = userPosition,
                 selectedStopPosition = selectedStopPosition,
                 trackingKey = if (selectedStopPosition == null) {
                     state.selectedVehicle?.vehicleId ?: live?.vehicleId
@@ -1020,7 +1243,11 @@ private fun BusDetailContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = snapshot.nextStopName,
+                        text = if (snapshot.userNearestStopName != null && !snapshot.userStopPassed) {
+                            snapshot.userNearestStopName
+                        } else {
+                            snapshot.nextStopName
+                        },
                         style = NammaTheme.typography.titleL.copy(
                             fontSize = 24.sp,
                             lineHeight = 28.sp
@@ -1082,7 +1309,16 @@ private fun BusDetailContent(
                                 index == snapshot.targetStopIndex -> StopTimelineState.CURRENT
                                 else -> StopTimelineState.UPCOMING
                             }
-                            val timeText = formatStopTime(stop)
+                            val isUserNearest = index == snapshot.userNearestStopIndex
+                            val subLabel = when {
+                                isUserNearest && !snapshot.userStopPassed -> "Your nearest stop"
+                                index == snapshot.targetStopIndex -> "Bus next stop"
+                                else -> null
+                            }
+                            val timeText = formatStopTime(stop) ?: if (isUserNearest && !snapshot.userStopPassed && snapshot.etaMinutes != null) {
+                                val prefix = if (snapshot.isEtaEstimated) "~" else ""
+                                "$prefix${snapshot.etaMinutes} min"
+                            } else null
                             val stopLat = stop.latitude
                             val stopLon = stop.longitude
                             val clickAction: (() -> Unit)? = if (stopLat != null &&
@@ -1098,6 +1334,7 @@ private fun BusDetailContent(
                                 name = stop.stationName.orEmpty().ifBlank { "Stop ${index + 1}" },
                                 state = timelineState,
                                 timeText = timeText,
+                                subLabel = subLabel,
                                 isFirst = index == 0,
                                 isLast = index == state.routeStops.lastIndex,
                                 onClick = clickAction
@@ -1202,7 +1439,9 @@ private fun EtaProgressBar(
 
 private fun buildTrackingSnapshot(
     state: VehicleTrackingUiState,
-    nowMillis: Long
+    nowMillis: Long,
+    userPosition: LatLng?,
+    crtsUserStopEtaMinutes: Long?
 ): TrackingSnapshot {
     val live = state.liveLocation
     val busPos = extractValidLatLng(live?.latitude, live?.longitude)
@@ -1233,7 +1472,7 @@ private fun buildTrackingSnapshot(
         val arrivalMillis = EtaParser.parseEtaToArrivalMillis(raw, nowMillis)
         arrivalMillis?.let { ((it - nowMillis) / 60_000L).coerceAtLeast(0L) }
     }
-    val etaMinutes = when {
+    val nextStopEtaMinutes = when {
         etaFromStatus != null && !state.isSimulated -> etaFromStatus
         busPos != null && targetStop?.latitude != null && targetStop.longitude != null -> {
             isEtaEstimated = true
@@ -1243,6 +1482,37 @@ private fun buildTrackingSnapshot(
         }
         etaFromStatus != null -> etaFromStatus
         else -> null
+    }
+
+    val (userNearestStopIndex, userStopDistMeters, userStopPassed) = resolveUserNearestStop(
+        stops = stops,
+        userPos = userPosition,
+        targetStopIndex = targetStopIndex
+    )
+    val userNearestStop = stops.getOrNull(userNearestStopIndex)
+    val userNearestStopName = userNearestStop?.stationName?.takeIf { it.isNotBlank() }
+
+    val etaMinutes = when {
+        userNearestStop != null && !userStopPassed -> {
+            when {
+                crtsUserStopEtaMinutes != null && crtsUserStopEtaMinutes >= 0L && !state.isSimulated -> {
+                    isEtaEstimated = false
+                    crtsUserStopEtaMinutes
+                }
+                userNearestStopIndex == targetStopIndex -> nextStopEtaMinutes
+                else -> {
+                    isEtaEstimated = true
+                    estimateMinutesToUserStop(
+                        busPos = busPos,
+                        stops = stops,
+                        targetStopIndex = targetStopIndex,
+                        userStopIndex = userNearestStopIndex,
+                        firstHopMinutes = nextStopEtaMinutes
+                    ) ?: nextStopEtaMinutes
+                }
+            }
+        }
+        else -> nextStopEtaMinutes
     }
 
     val progressFraction = if (stops.size > 1 && targetStopIndex >= 0) {
@@ -1278,11 +1548,108 @@ private fun buildTrackingSnapshot(
         targetStopIndex = targetStopIndex,
         etaMinutes = etaMinutes,
         isEtaEstimated = isEtaEstimated,
+        userNearestStopIndex = userNearestStopIndex,
+        userNearestStopName = userNearestStopName,
+        userStopDistanceMeters = userStopDistMeters,
+        userStopPassed = userStopPassed,
         progressFraction = progressFraction,
         stopPositions = stopPositions,
         travelledGeometry = travelledGeometry,
         badgeKind = badgeKind
     )
+}
+
+private data class NearestStopMatch(
+    val index: Int,
+    val distanceMeters: Double?,
+    val passed: Boolean
+)
+
+private fun resolveUserNearestStop(
+    stops: List<RouteStopItem>,
+    userPos: LatLng?,
+    targetStopIndex: Int
+): NearestStopMatch {
+    if (userPos == null || stops.isEmpty()) return NearestStopMatch(-1, null, false)
+    val startIdx = targetStopIndex.coerceAtLeast(0)
+
+    var bestUpcomingIdx = -1
+    var bestUpcomingDist = Double.MAX_VALUE
+    for (i in startIdx until stops.size) {
+        val pos = extractValidLatLng(stops[i].latitude, stops[i].longitude) ?: continue
+        val d = EtaParser.distanceMeters(userPos, pos)
+        if (d < bestUpcomingDist) {
+            bestUpcomingDist = d
+            bestUpcomingIdx = i
+        }
+    }
+
+    var bestPassedIdx = -1
+    var bestPassedDist = Double.MAX_VALUE
+    for (i in 0 until startIdx.coerceAtMost(stops.size)) {
+        val pos = extractValidLatLng(stops[i].latitude, stops[i].longitude) ?: continue
+        val d = EtaParser.distanceMeters(userPos, pos)
+        if (d < bestPassedDist) {
+            bestPassedDist = d
+            bestPassedIdx = i
+        }
+    }
+
+    return when {
+        bestUpcomingIdx != -1 && bestUpcomingDist <= 10_000.0 &&
+            (bestPassedIdx == -1 || bestUpcomingDist <= bestPassedDist * 1.5) -> {
+            NearestStopMatch(bestUpcomingIdx, bestUpcomingDist, passed = false)
+        }
+        bestPassedIdx != -1 && bestPassedDist <= 10_000.0 -> {
+            NearestStopMatch(bestPassedIdx, bestPassedDist, passed = true)
+        }
+        bestUpcomingIdx != -1 && bestUpcomingDist <= 15_000.0 -> {
+            NearestStopMatch(bestUpcomingIdx, bestUpcomingDist, passed = false)
+        }
+        else -> NearestStopMatch(-1, null, false)
+    }
+}
+
+private fun estimateMinutesToUserStop(
+    busPos: LatLng?,
+    stops: List<RouteStopItem>,
+    targetStopIndex: Int,
+    userStopIndex: Int,
+    firstHopMinutes: Long?
+): Long? {
+    if (userStopIndex < 0 || userStopIndex >= stops.size) return null
+    val startIdx = targetStopIndex.coerceAtLeast(0)
+    if (userStopIndex < startIdx) return null
+
+    var totalMeters = 0.0
+    var prevPos = busPos
+    if (prevPos == null) {
+        prevPos = extractValidLatLng(stops[startIdx].latitude, stops[startIdx].longitude)
+    }
+
+    var totalSeconds = 0.0
+    if (firstHopMinutes != null && startIdx < userStopIndex) {
+        totalSeconds += firstHopMinutes * 60.0
+        prevPos = extractValidLatLng(stops[startIdx].latitude, stops[startIdx].longitude)
+        for (i in (startIdx + 1)..userStopIndex) {
+            val cur = extractValidLatLng(stops[i].latitude, stops[i].longitude) ?: continue
+            if (prevPos != null) {
+                totalMeters += EtaParser.distanceMeters(prevPos, cur)
+            }
+            prevPos = cur
+        }
+        totalSeconds += (totalMeters / 5.0) + ((userStopIndex - startIdx) * 20.0)
+    } else {
+        for (i in startIdx..userStopIndex) {
+            val cur = extractValidLatLng(stops[i].latitude, stops[i].longitude) ?: continue
+            if (prevPos != null) {
+                totalMeters += EtaParser.distanceMeters(prevPos, cur)
+            }
+            prevPos = cur
+        }
+        totalSeconds += (totalMeters / 5.0) + ((userStopIndex - startIdx).coerceAtLeast(0) * 20.0)
+    }
+    return ((totalSeconds + 30.0) / 60.0).toLong().coerceAtLeast(1L)
 }
 
 private fun resolveTargetStopIndex(
@@ -1410,3 +1777,20 @@ private fun isInBengaluruBounds(lat: Double, lon: Double): Boolean =
 
 private fun normalizePlateKey(plate: String): String =
     plate.trim().replace("-", "").replace(" ", "").uppercase()
+
+private fun hasLocationPermission(context: Context): Boolean {
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
+}
+
+@SuppressLint("MissingPermission")
+private fun readLastKnownBengaluruLocation(context: Context): LatLng? {
+    if (!hasLocationPermission(context)) return null
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+    val best = providers.mapNotNull { provider ->
+        runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+    }.maxByOrNull { it.time } ?: return null
+    return extractValidLatLng(best.latitude, best.longitude)
+}

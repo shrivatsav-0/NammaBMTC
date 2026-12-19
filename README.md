@@ -30,28 +30,28 @@ NammaBMTC is a lightweight, reverse-engineered, open-source client based on the 
 ### Dark Theme (Default)
 <table>
   <tr>
-    <td width="33.3%"><img src="assets/1.live-dark.png" alt="Live Dark" /></td>
-    <td width="33.3%"><img src="assets/2.search-dark.png" alt="Search Dark" /></td>
-    <td width="33.3%"><img src="assets/3.plan-dark.png" alt="Plan Dark" /></td>
+    <td width="33.3%"><img src="assets/1.live-dark.png" alt="Live Tracking Dark" /></td>
+    <td width="33.3%"><img src="assets/2.search-dark.png" alt="Unified Search Dark" /></td>
+    <td width="33.3%"><img src="assets/3.route-dark.png" alt="Route Map Dark" /></td>
   </tr>
   <tr>
-    <td width="33.3%"><img src="assets/4.saved-dark.png" alt="Saved Dark" /></td>
-    <td width="33.3%"><img src="assets/5.settings-dark.png" alt="Settings Dark" /></td>
-    <td width="33.3%"></td>
+    <td width="33.3%"><img src="assets/4.plan-dark.png" alt="Journey Planner Dark" /></td>
+    <td width="33.3%"><img src="assets/5.saved-dark.png" alt="Saved Presets Dark" /></td>
+    <td width="33.3%"><img src="assets/6.settings-dark.png" alt="Settings Dark" /></td>
   </tr>
 </table>
 
 ### Light Theme
 <table>
   <tr>
-    <td width="33.3%"><img src="assets/1.live-light.png" alt="Live Light" /></td>
-    <td width="33.3%"><img src="assets/2.search-light.png" alt="Search Light" /></td>
-    <td width="33.3%"><img src="assets/3.plan-light.png" alt="Plan Light" /></td>
+    <td width="33.3%"><img src="assets/1.live-light.png" alt="Live Tracking Light" /></td>
+    <td width="33.3%"><img src="assets/2.search-light.png" alt="Unified Search Light" /></td>
+    <td width="33.3%"><img src="assets/3.route-light.png" alt="Route Map Light" /></td>
   </tr>
   <tr>
-    <td width="33.3%"><img src="assets/4.saved-light.png" alt="Saved Light" /></td>
-    <td width="33.3%"><img src="assets/5.settings-light.png" alt="Settings Light" /></td>
-    <td width="33.3%"></td>
+    <td width="33.3%"><img src="assets/4.plan-light.png" alt="Journey Planner Light" /></td>
+    <td width="33.3%"><img src="assets/5.saved-light.png" alt="Saved Presets Light" /></td>
+    <td width="33.3%"><img src="assets/6.settings-light.png" alt="Settings Light" /></td>
   </tr>
 </table>
 </details>

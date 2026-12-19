@@ -70,6 +70,17 @@ object VehicleFleetCache {
         }
     }
 
+    suspend fun findById(vehicleId: Int): VehicleItem? {
+        val vehicles = try {
+            ensureLoaded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            fleet.orEmpty()
+        }
+        return vehicles.firstOrNull { it.vehicleId == vehicleId }
+    }
+
     fun normalize(value: String): String =
         value.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
