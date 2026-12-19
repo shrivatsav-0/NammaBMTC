@@ -2,9 +2,6 @@
   <img src="assets/app_icon.png" alt="NammaBMTC Icon" width="128" style="border-radius: 28px;" />
 </p>
 
-<p align="center">
-  <a href="https://github.com/vasuki-re/NammaBMTC/releases/latest"><img src="https://img.shields.io/badge/Download-Latest_Release-6366f1?style=for-the-badge&logo=android" alt="Download" /></a>&nbsp;&nbsp;<a href="https://github.com/vasuki-re/NammaBMTC/releases"><img src="https://img.shields.io/github/downloads/vasuki-re/NammaBMTC/total.svg?style=for-the-badge&color=success&logo=github" alt="GitHub Downloads" /></a>
-</p>
 <br>
 
 NammaBMTC is a lightweight, reverse-engineered, open-source client based on the official Namma BMTC 1.0 app. It is faster, features a modern interface, and includes customizable presets alongside offline snapshots to keep tracking accessible during peak hours.
