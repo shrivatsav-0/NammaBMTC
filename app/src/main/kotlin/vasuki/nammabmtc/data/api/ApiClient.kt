@@ -20,6 +20,7 @@ object ApiClient {
 
     fun init(context: Context) {
         deviceId = resolveDeviceId(context.applicationContext)
+        vasuki.nammabmtc.data.cache.OpenBmtcIdRegistry.init(context.applicationContext)
     }
 
     @SuppressLint("HardwareIds")

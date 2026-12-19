@@ -369,6 +369,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         lastFeedKey = null
         _uiState.update {
             it.copy(
+                searchResults = emptyList(),
                 selectedVehicle = null,
                 liveLocation = null,
                 routeStops = emptyList(),

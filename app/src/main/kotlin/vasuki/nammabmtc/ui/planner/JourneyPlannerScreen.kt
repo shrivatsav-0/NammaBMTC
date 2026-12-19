@@ -561,7 +561,7 @@ private fun PlanResultsSection(
                 .weight(1f)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 96.dp)
+            contentPadding = PaddingValues(bottom = 112.dp)
         ) {
             itemsIndexed(routes) { index, legs ->
                 JourneyOptionCard(

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Place
@@ -93,6 +94,7 @@ fun UnifiedSearchScreen(
     onSelectVehicle: (String) -> Unit,
     onSelectRoute: (RouteSearchItem) -> Unit,
     onSelectRouteQuery: (String) -> Unit,
+    onSelectStop: (StopSearchItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vehicleState by vehicleViewModel.uiState.collectAsState()
@@ -385,10 +387,10 @@ fun UnifiedSearchScreen(
                 item(key = "header_routes") {
                     SectionOverline("ROUTES")
                 }
-                items(
+                itemsIndexed(
                     items = routeResults.take(15),
-                    key = { "route_${it.routeParentId ?: it.routeNo.orEmpty()}" }
-                ) { route ->
+                    key = { index, it -> "route_${index}_${it.routeParentId ?: it.routeNo.orEmpty()}" }
+                ) { _, route ->
                     val routeNo = route.routeNo.orEmpty().ifBlank { "Route" }
                     SearchResultCard(
                         title = routeNo,
@@ -412,10 +414,10 @@ fun UnifiedSearchScreen(
                         modifier = Modifier.padding(top = if (showRoutesSection) 8.dp else 0.dp)
                     )
                 }
-                items(
+                itemsIndexed(
                     items = vehicleResults.take(15),
-                    key = { "bus_${it.vehicleId ?: it.vehicleRegNo.orEmpty()}" }
-                ) { vehicle ->
+                    key = { index, it -> "bus_${index}_${it.vehicleId ?: it.vehicleRegNo.orEmpty()}" }
+                ) { _, vehicle ->
                     val plate = vehicle.vehicleRegNo?.takeIf { it.isNotBlank() }
                         ?: "Bus #${vehicle.vehicleId ?: ""}"
                     SearchResultCard(
@@ -442,45 +444,21 @@ fun UnifiedSearchScreen(
                         )
                     )
                 }
-                items(
+                itemsIndexed(
                     items = stopResults.take(15),
-                    key = { "stop_${it.routeId ?: it.routeName.orEmpty()}" }
-                ) { stop ->
+                    key = { index, it -> "stop_${index}_${it.routeId ?: it.routeName.orEmpty()}" }
+                ) { _, stop ->
                     val stopName = stop.routeName?.takeIf { it.isNotBlank() } ?: "Bus stop"
-                    val isExpanded = stop.routeId != null && expandedStopId == stop.routeId
-                    val subtitle = when {
-                        !stop.routeNo.isNullOrBlank() -> "Stop · Route ${stop.routeNo}"
-                        isExpanded -> buildString {
-                            stop.routeId?.let { append("Stop ID $it") }
-                            if (stop.centerLat != null && stop.centerLon != null) {
-                                if (isNotEmpty()) append(" · ")
-                                append(
-                                    String.format(
-                                        Locale.US,
-                                        "%.4f, %.4f",
-                                        stop.centerLat,
-                                        stop.centerLon
-                                    )
-                                )
-                            }
-                            if (isNotEmpty()) append(" · Use Plan tab for trips")
-                        }.ifBlank { "Bus stop · Use Plan tab for trips" }
-                        else -> "Bus stop"
-                    }
                     SearchResultCard(
                         title = stopName,
-                        subtitle = subtitle,
-                        trailingLabel = if (!stop.routeNo.isNullOrBlank()) "ROUTE" else "STOP",
+                        subtitle = "BMTC stop · tap to plan a trip here",
+                        trailingLabel = "PLAN",
                         trailingAccent = false,
                         leadingIcon = Icons.Default.Place,
                         onClick = {
-                            if (!stop.routeNo.isNullOrBlank()) {
-                                keyboardController?.hide()
-                                focusManager.clearFocus()
-                                onSelectRouteQuery(stop.routeNo)
-                            } else {
-                                expandedStopId = if (isExpanded) null else stop.routeId
-                            }
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            onSelectStop(stop)
                         }
                     )
                 }

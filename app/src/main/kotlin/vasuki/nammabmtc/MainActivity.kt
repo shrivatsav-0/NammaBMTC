@@ -194,6 +194,7 @@ private fun BmtcAppContent(
     var isRouteActiveInLive by rememberSaveable { mutableStateOf(false) }
     var isBusDetailOpen by rememberSaveable { mutableStateOf(false) }
     var isRouteListOpen by rememberSaveable { mutableStateOf(false) }
+    var isJourneyDetailOpen by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val routeState by routeViewModel.uiState.collectAsState()
@@ -212,12 +213,12 @@ private fun BmtcAppContent(
                 isBusDetailOpen ||
                 (isRouteActiveInLive && isRouteListOpen)
             )
-        )
+        ) && !(selectedTab == NammaTab.PLAN && isJourneyDetailOpen)
 
     BackHandler(
         enabled = showSettingsSheet ||
             (selectedTab == NammaTab.LIVE && (isSearchOpen || isBusDetailOpen || isRouteActiveInLive)) ||
-            selectedTab != NammaTab.LIVE
+            (selectedTab != NammaTab.LIVE && !(selectedTab == NammaTab.PLAN && isJourneyDetailOpen))
     ) {
         when {
             showSettingsSheet -> onDismissSettings()
@@ -277,6 +278,14 @@ private fun BmtcAppContent(
                                 isBusDetailOpen = false
                                 routeViewModel.updateSearchQuery(trimmed)
                                 routeViewModel.searchRoute(trimmed)
+                            },
+                            onSelectStop = { stop ->
+                                isSearchOpen = false
+                                isBusDetailOpen = false
+                                isRouteListOpen = false
+                                isJourneyDetailOpen = false
+                                plannerViewModel.selectDestination(stop)
+                                selectedTab = NammaTab.PLAN
                             }
                         )
                     }
@@ -385,7 +394,7 @@ private fun BmtcAppContent(
                             }
                         }
                     },
-                    onDetailVisibilityChange = { _ -> }
+                    onDetailVisibilityChange = { open -> isJourneyDetailOpen = open }
                 )
             }
 
@@ -456,6 +465,9 @@ private fun BmtcAppContent(
                         selectedTab = tab
                         if (tab != NammaTab.LIVE) {
                             isSearchOpen = false
+                        }
+                        if (tab != NammaTab.PLAN) {
+                            isJourneyDetailOpen = false
                         }
                     }
                 },

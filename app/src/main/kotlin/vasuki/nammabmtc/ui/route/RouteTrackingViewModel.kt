@@ -107,6 +107,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 errorMessage = null,
                 refreshError = null,
                 lastCheckedAtMillis = null,
+                matchedRoutes = emptyList(),
                 selectedRoute = null,
                 routeDetails = null
             )
@@ -203,7 +204,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         routeLoadJob?.cancel()
         waypointJob?.cancel()
         _uiState.update {
+            val keepMatched = it.matchedRoutes.any { m ->
+                (parentId != null && m.routeParentId == parentId) ||
+                    (routeNo.isNotBlank() && m.routeNo.equals(routeNo, ignoreCase = true))
+            }
             it.copy(
+                matchedRoutes = if (keepMatched) it.matchedRoutes else emptyList(),
                 selectedRoute = route,
                 isLoading = true,
                 isRefreshing = false,
@@ -281,6 +287,17 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 .onFailure { error ->
+                    if (routeNo.isNotBlank() && vasuki.nammabmtc.data.cache.OpenBmtcIdRegistry.getRouteMeta(parentId) == null) {
+                        val fallbackRoutes = repository.searchRoute(routeNo).getOrNull().orEmpty()
+                        val matched = fallbackRoutes.firstOrNull {
+                            it.routeNo.equals(routeNo, ignoreCase = true)
+                        } ?: fallbackRoutes.firstOrNull()
+                        val freshParentId = matched?.routeParentId
+                        if (matched != null && freshParentId != null && freshParentId != parentId) {
+                            selectRoute(matched)
+                            return@launch
+                        }
+                    }
                     val cached = snapshotStore.findRouteSnapshot(parentId)
                         ?: snapshotStore.findRouteSnapshotByRouteNo(routeNo)
                         ?: snapshotStore.findMatchingRouteSnapshots(routeNo).firstOrNull()

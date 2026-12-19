@@ -232,17 +232,25 @@ class PresetSyncManager(
 
     private suspend fun fetchRouteSnapshot(routeNo: String, knownParentId: Int?): CachedRouteSnapshot? {
         return runCatching {
-            val parentId = knownParentId ?: resolveRouteParentId(routeNo) ?: return@runCatching null
-            val details = bmtcRepository.getRouteDetails(parentId).getOrNull() ?: return@runCatching null
-            val routeId = details.up?.stops?.firstOrNull()?.routeId
-                ?: details.down?.stops?.firstOrNull()?.routeId
+            var parentId = knownParentId ?: resolveRouteParentId(routeNo) ?: return@runCatching null
+            var details = bmtcRepository.getRouteDetails(parentId).getOrNull()
+            if (details == null && knownParentId != null) {
+                val resolved = resolveRouteParentId(routeNo)
+                if (resolved != null && resolved != parentId) {
+                    parentId = resolved
+                    details = bmtcRepository.getRouteDetails(parentId).getOrNull()
+                }
+            }
+            val resolvedDetails = details ?: return@runCatching null
+            val routeId = resolvedDetails.up?.stops?.firstOrNull()?.routeId
+                ?: resolvedDetails.down?.stops?.firstOrNull()?.routeId
             val waypoints = if (routeId != null) {
                 bmtcRepository.getRouteWaypoints(routeId).getOrDefault(emptyList())
             } else emptyList()
             CachedRouteSnapshot(
                 routeNo = routeNo,
                 routeParentId = parentId,
-                routeDetails = details,
+                routeDetails = resolvedDetails,
                 waypoints = waypoints.map { CachedLatLng.from(it) }
             )
         }.getOrNull()
